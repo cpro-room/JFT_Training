@@ -1,418 +1,278 @@
 let allQuestions = [];
-
-const displayedCourses = [
-    "A1",
-    "A2.1",
-    "A2.2"
-];
-
-const displayedLessons = [
-    "L1~6",
-    "L7~12",
-    "L13~18"
-];
-
 let currentQuestions = [];
 let currentQuestionIndex = 0;
 let userAnswers = [];
-let selectedCourse = "";
-let selectedLesson = "";
-let selectedSection = "";
-let questionResults = [];
-let confirmationMode = false;
-let displayedChoiceSets = [];
+let section3AudioPlayCounts = {};
 
-function getBestScores() {
-    try {
-        return JSON.parse(
-            localStorage.getItem("jft_best_scores") || "{}"
-        );
-    } catch (error) {
-        return {};
+let currentSectionNumber = 1;
+let availableSections = [];
+
+let testStartTime = null;
+let testEndTime = null;
+let testResults = [];
+
+let reviewMode = false;
+
+let testQuestionsBySection = {};
+let testQuestionOrderBySection = {};
+let testQuestionIdsBySection = {};
+
+let timerInterval = null;
+let remainingTime = 60 * 60;
+
+const startScreen = document.getElementById("start-screen");
+const quizScreen = document.getElementById("quiz-screen");
+const resultScreen = document.getElementById("result-screen");
+
+const finishModal = document.getElementById("finish-modal");
+const finishYesButton = document.getElementById("finish-yes-button");
+const finishNoButton = document.getElementById("finish-no-button");
+
+const resultSection1 = document.getElementById("result-section1");
+const resultSection2 = document.getElementById("result-section2");
+const resultSection3 = document.getElementById("result-section3");
+const resultSection4 = document.getElementById("result-section4");
+
+const resultTotalCorrect =
+    document.getElementById("result-total-correct");
+
+const resultScore =
+    document.getElementById("result-score");
+
+const resultLevel =
+    document.getElementById("result-level");
+
+const resultTime =
+    document.getElementById("result-time");
+
+const resultAnswerTable =
+    document.getElementById("result-answer-table");
+
+const resultHomeButton =
+    document.getElementById("result-home-button");
+
+const questionNumberElement =
+    document.getElementById("question-number");
+
+const sectionNameElement =
+    document.getElementById("section-name");
+
+const selectedCourseElement =
+    document.getElementById("selected-course");
+
+const questionTextElement =
+    document.getElementById("question-text");
+
+const englishQuestionTextElement =
+    document.getElementById("english-question-text");
+
+const questionImageArea =
+    document.getElementById("question-image-area");
+
+const answerList =
+    document.getElementById("answer-list");
+
+const questionButtons =
+    document.getElementById("question-buttons");
+
+const nextButton =
+    document.getElementById("next-button");
+
+const backButton =
+    document.getElementById("back-button");
+
+const finishButton =
+    document.getElementById("finish-button");
+
+const sectionNavigationButtons =
+    document.querySelectorAll(".section-bar-small");
+
+const courseButtons =
+    document.getElementById("course-buttons");
+
+function isImageFileName(value) {
+    if (!value) {
+        return false;
     }
-}
 
-function getScoreKey(course, lesson1, sectionName) {
-    return `${course}__${lesson1}__${sectionName}`;
-}
+    const name = String(value).trim().toLowerCase();
 
-function saveBestScore(course, lesson1, sectionName, percentage) {
-    const scores = getBestScores();
-
-    const key = getScoreKey(
-        course,
-        lesson1,
-        sectionName
+    return (
+        name.endsWith(".png") ||
+        name.endsWith(".jpg") ||
+        name.endsWith(".jpeg") ||
+        name.endsWith(".webp") ||
+        name.endsWith(".gif")
     );
+}
+
+function getImagePath(value) {
+    const text = String(value || "").trim();
+
+    if (text === "") {
+        return "";
+    }
 
     if (
-        scores[key] === undefined ||
-        percentage > scores[key]
+        text.startsWith("image/") ||
+        text.startsWith("./image/")
     ) {
-        scores[key] = percentage;
-
-        localStorage.setItem(
-            "jft_best_scores",
-            JSON.stringify(scores)
-        );
-    }
-}
-
-function saveLessonTestScore(course, percentage) {
-    const key =
-        `jft_lesson_test_scores_${course}`;
-
-    let scores = [];
-
-    try {
-        scores = JSON.parse(
-            localStorage.getItem(key) || "[]"
-        );
-    } catch (error) {
-        scores = [];
+        return text;
     }
 
-    scores.push(Number(percentage));
-
-    localStorage.setItem(
-        key,
-        JSON.stringify(scores)
-    );
+    return "image/" + text;
 }
 
-function startSakuraAnimationIfQualified() {
 
-    const courses = ["A1", "A2.1"];
+function getAudioPath(value) {
+    let text = String(value || "").trim();
 
-    const allQualified = courses.every(course => {
+    if (text === "") {
+        return "";
+    }
 
-        let scores = [];
+    text = text
+        .replace(/^image\//i, "")
+        .replace(/^audio\//i, "")
+        .replace(/^\.\//, "");
 
-        try {
-            scores = JSON.parse(
-                localStorage.getItem(
-                    `jft_lesson_test_scores_${course}`
-                ) || "[]"
+    return "audio/" + text;
+}
+
+function splitLines(value) {
+    return String(value || "")
+        .replace(/<br\s*\/?>/gi, "\n")
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => line !== "");
+}
+
+
+function renderText(container, text) {
+    container.innerHTML = "";
+
+    if (text === null || text === undefined) {
+        return;
+    }
+
+    let value = String(text);
+
+    const rubyBracketPattern =
+        /([\u4E00-\u9FFF]+)\s*【([^】]+)】/g;
+
+    value = value.replace(
+        rubyBracketPattern,
+        function (match, kanji, reading) {
+            return (
+                "<ruby>" +
+                kanji +
+                "<rt>" +
+                reading +
+                "</rt></ruby>"
             );
-        } catch (error) {
-            scores = [];
+        }
+    );
+
+    const parts = value.split(
+        /(<ruby>[\s\S]*?<\/ruby>|〈[^〉]*〉|<br\s*\/?>|\r?\n)/gi
+    );
+
+    parts.forEach(part => {
+        if (part === "") {
+            return;
         }
 
-        const topThree =
-            scores
-                .map(Number)
-                .filter(score => Number.isFinite(score))
-                .sort((a, b) => b - a)
-                .slice(0, 3);
+        if (/^〈[^〉]*〉$/.test(part)) {
+            const underline = document.createElement("span");
 
-        return (
-            topThree.length === 3 &&
-            topThree.every(score => score >= 90)
-        );
-    });
+            underline.style.textDecoration = "underline";
+            underline.textContent = part.slice(1, -1);
 
-    if (!allQualified) {
-        return;
-    }
-
-    if (window.sakuraInterval) {
-        return;
-    }
-
-    if (!document.getElementById("sakura-animation-style")) {
-
-        const style = document.createElement("style");
-
-        style.id = "sakura-animation-style";
-
-        style.textContent = `
-            @keyframes jft-sakura-fall {
-                0% {
-                    transform: translateY(-50px) rotate(0deg);
-                    opacity: 0.8;
-                }
-                100% {
-                    transform: translateY(100vh) rotate(360deg);
-                    opacity: 0;
-                }
-            }
-
-            .jft-sakura {
-                position: fixed;
-                top: -80px;
-                pointer-events: none;
-                color: pink;
-                animation-name: jft-sakura-fall;
-                animation-timing-function: linear;
-                z-index: 9999;
-                user-select: none;
-            }
-        `;
-
-        document.head.appendChild(style);
-    }
-
-    const createSakura = () => {
-
-        const sakura = document.createElement("div");
-
-        sakura.className = "jft-sakura";
-        sakura.textContent = "🌸";
-
-        sakura.style.left =
-            Math.random() * 100 + "vw";
-
-        const duration = 8 + Math.random() * 8;
-
-        sakura.style.animationDuration =
-            duration + "s";
-
-        sakura.style.fontSize =
-            (16 + Math.random() * 24) + "px";
-
-        sakura.addEventListener(
-            "animationend",
-            () => sakura.remove()
-        );
-
-        document.body.appendChild(sakura);
-    };
-
-    const isTargetScreenVisible = () => {
-
-        const startScreen =
-            document.getElementById("start-screen");
-
-        const sectionScreen =
-            document.getElementById("section-screen");
-
-        return (
-            (startScreen &&
-                !startScreen.classList.contains("hidden")) ||
-            (sectionScreen &&
-                !sectionScreen.classList.contains("hidden"))
-        );
-    };
-
-     const startSakura = () => {
-
-        if (window.sakuraInterval) {
-            clearInterval(window.sakuraInterval);
+            container.appendChild(underline);
+            return;
         }
 
-        if (isTargetScreenVisible()) {
-            createSakura();
-        }
+        if (/^<ruby>[\s\S]*<\/ruby>$/i.test(part)) {
+            const match = part.match(
+                /^<ruby>([\s\S]*?)<rt>([\s\S]*?)<\/rt>(?:<rp>[\s\S]*?<\/rp>)?<\/ruby>$/i
+            );
 
-        window.sakuraInterval = setInterval(() => {
+            if (match) {
+                const ruby = document.createElement("ruby");
 
-            if (!isTargetScreenVisible()) {
-                return;
-            }
+                ruby.appendChild(
+                    document.createTextNode(match[1])
+                );
 
-            createSakura();
+                const rt = document.createElement("rt");
+                rt.textContent = match[2];
 
-        }, 800);
-    };
-
-    if (document.hidden) {
-        return;
-    }
-
-    startSakura();
-
-    if (!window.sakuraVisibilityHandler) {
-
-        window.sakuraVisibilityHandler = () => {
-
-            if (document.hidden) {
-
-                clearInterval(window.sakuraInterval);
-                window.sakuraInterval = null;
-
-                document.querySelectorAll(".jft-sakura")
-                    .forEach(sakura => sakura.remove());
-
+                ruby.appendChild(rt);
+                container.appendChild(ruby);
             } else {
-
-                startSakura();
-            }
-        };
-
-        document.addEventListener(
-            "visibilitychange",
-            window.sakuraVisibilityHandler
-        );
-    }
-
-    if (!window.sakuraScreenObserver) {
-
-        window.sakuraScreenObserver =
-            new MutationObserver(() => {
-
-                if (!isTargetScreenVisible()) {
-
-                    document.querySelectorAll(".jft-sakura")
-                        .forEach(sakura => sakura.remove());
-
-                }
-            });
-
-        ["start-screen", "section-screen"].forEach(id => {
-
-            const screen = document.getElementById(id);
-
-            if (screen) {
-                window.sakuraScreenObserver.observe(
-                    screen,
-                    {
-                        attributes: true,
-                        attributeFilter: ["class"]
-                    }
+                container.appendChild(
+                    document.createTextNode(part)
                 );
             }
-        });
-    }
 
+            return;
+        }
+
+        if (
+            /^<br\s*\/?>$/i.test(part) ||
+            /^\r?\n$/.test(part)
+        ) {
+            container.appendChild(
+                document.createElement("br")
+            );
+
+            return;
+        }
+
+        container.appendChild(
+            document.createTextNode(part)
+        );
+    });
 }
 
-function updateLessonTestRanking(course) {
-    const button =
-        document.getElementById(
-            "lesson-test-button"
-        );
+function createTextElement(text, className) {
+    const span = document.createElement("span");
 
-    if (!button) {
-        return;
+    if (className) {
+        span.className = className;
     }
 
-    let scores = [];
+    renderText(span, text);
 
-    try {
-        scores = JSON.parse(
-            localStorage.getItem(
-                `jft_lesson_test_scores_${course}`
-            ) || "[]"
-        );
-    } catch (error) {
-        scores = [];
-    }
-
-    scores =
-        scores
-            .map(score => Number(score))
-            .filter(score => !isNaN(score))
-            .sort((a, b) => b - a);
-
-    let ranking =
-        document.getElementById(
-            "lesson-test-ranking"
-        );
-
-    if (!ranking) {
-        ranking =
-            document.createElement("div");
-
-        ranking.id =
-            "lesson-test-ranking";
-
-        ranking.style.width = "260px";
-        ranking.style.margin = "20px auto 0";
-        ranking.style.paddingLeft = "55px";
-
-        button.insertAdjacentElement(
-            "afterend",
-            ranking
-        );
-    }
-
-    const medals = [
-        "🥇",
-        "🥈",
-        "🥉"
-    ];
-
-    ranking.innerHTML = "";
-
-    medals.forEach(
-        (medal, index) => {
-            const row =
-                document.createElement("div");
-
-            row.style.display = "flex";
-            row.style.alignItems = "center";
-            row.style.height = "70px";
-            row.style.fontSize = "20px";
-
-            const medalText =
-                document.createElement("span");
-
-            medalText.textContent = medal;
-            medalText.style.width = "70px";
-            medalText.style.fontSize = "40px";
-
-            const scoreText =
-                document.createElement("span");
-
-            scoreText.textContent =
-                scores[index] !== undefined
-                    ? `${scores[index]}%`
-                    : "－";
-
-            row.appendChild(medalText);
-            row.appendChild(scoreText);
-
-            ranking.appendChild(row);
-        }
-    );
-
-    const backButton =
-        document.createElement("button");
-
-    backButton.className = "section-back-button";
-    backButton.textContent = "Back";
-
-    ranking.style.position = "relative";
-
-    backButton.style.position = "absolute";
-    backButton.style.left = "50%";
-    backButton.style.top = "280px";
-    backButton.style.transform = "translateX(-50%)";
-
-    backButton.addEventListener(
-        "click",
-        () => {
-            document
-                .getElementById("lesson-test-screen")
-                .classList.add("hidden");
-
-            document
-                .getElementById("start-screen")
-                .classList.remove("hidden");
-
-            window.scrollTo(0, 0);
-        }
-    );
-
-    ranking.appendChild(backButton);
+    return span;
 }
 
 async function loadQuestions() {
     try {
-        const response = await fetch("questions.json");
+        const response =
+            await fetch("questions.json?ts=" + Date.now());
 
         if (!response.ok) {
             throw new Error(
-                "questions.json を読み込めませんでした。"
+                "questions.json の読み込みに失敗"
             );
         }
 
         allQuestions = await response.json();
 
+        console.log(
+            "問題データ読み込み完了：",
+            allQuestions.length,
+            "問"
+        );
+
         createCourseButtons();
     } catch (error) {
         console.error(error);
-        alert("問題データを読み込めませんでした。");
+
+        alert(
+            "問題データを読み込めませんでした。"
+        );
     }
 }
 
@@ -420,2289 +280,270 @@ function createCourseButtons() {
     const container =
         document.getElementById("course-buttons");
 
+    if (!container) {
+        return;
+    }
+
     container.innerHTML = "";
 
-    displayedCourses.forEach(course => {
+    fetch("course_buttons.json?ts=" + Date.now())
+        .then(response => response.json())
+        .then(buttonLayout => {
+            for (let columnIndex = 0; columnIndex < 4; columnIndex++) {
+                const column = document.createElement("div");
 
-        const courseExists =
-            allQuestions.some(
-                question =>
-                    String(question.course || "").trim() === course
+                column.className = "course-column";
+
+                for (
+                    let rowIndex = 0;
+                    rowIndex < buttonLayout.length;
+                    rowIndex++
+                ) {
+                    const course =
+                        String(
+                            buttonLayout[rowIndex][columnIndex] || ""
+                        ).trim();
+
+                    if (course === "") {
+                        continue;
+                    }
+
+                    const button =
+                        document.createElement("button");
+
+                    button.type = "button";
+
+    button.className =
+    "course-button " +
+    (
+        course.includes("A1")
+            ? "beginner"
+            : course.includes("A2-1")
+                ? "beginner1"
+                : course.includes("A2-2")
+                    ? "beginner2"
+                    : course.includes("JFT")
+                        ? "jft"
+                        : ""
+    );
+
+                    button.dataset.course = course;
+                    button.textContent = course;
+
+                    const hasQuestions =
+                        allQuestions.some(
+                            question =>
+                                String(
+                                    question.course || ""
+                                ).trim() === course
+                        );
+
+                    if (hasQuestions) {
+                        button.addEventListener(
+                            "click",
+                            () => startTest(course)
+                        );
+                    } else {
+                        button.disabled = true;
+                    }
+
+                    column.appendChild(button);
+                }
+
+                container.appendChild(column);
+            }
+        })
+        .catch(error => {
+            console.error(
+                "course_buttons.json の読み込みに失敗しました。",
+                error
+            );
+        });
+}
+
+function startTimer() {
+    if (timerInterval !== null) {
+        clearInterval(timerInterval);
+    }
+
+    remainingTime = 60 * 60;
+
+    const timerStartTime = Date.now();
+
+    updateTimerDisplay();
+
+    timerInterval = setInterval(() => {
+        const elapsedSeconds =
+            Math.floor(
+                (Date.now() - timerStartTime) / 1000
             );
 
-        if (!courseExists) {
+        remainingTime =
+            60 * 60 - elapsedSeconds;
+
+        if (remainingTime <= 0) {
+            remainingTime = 0;
+
+            updateTimerDisplay();
+
+            clearInterval(timerInterval);
+            timerInterval = null;
+
+            showResultScreen();
             return;
         }
 
-        const title =
-            document.createElement("div");
-
-        title.textContent = course;
-        title.style.textAlign = "center";
-        title.style.fontSize = "22px";
-        title.style.fontWeight = "bold";
-        title.style.margin = "20px 0 10px";
-
-        container.appendChild(title);
-
-        const lessonContainer =
-            document.createElement("div");
-
-        lessonContainer.style.display = "flex";
-        lessonContainer.style.justifyContent = "center";
-        lessonContainer.style.gap = "8px";
-        lessonContainer.style.flexWrap = "wrap";
-
-        displayedLessons.forEach(lesson1 => {
-            const exists =
-                allQuestions.some(
-                    question =>
-                        String(question.course || "").trim() === course &&
-                        String(question.lesson1 || "").trim() === lesson1
-                );
-
-            if (!exists) {
-                return;
-            }
-
-            const button =
-                document.createElement("button");
-
-            button.className = "course-button";
-            button.textContent = lesson1;
-
-            button.addEventListener(
-                "click",
-                () => {
-                    gtag("event", "select_course", {
-                        course_name: course
-                    });
-
-                    gtag("event", "select_lesson", {
-                        course_name: course,
-                        lesson1_name: lesson1
-                    });
-
-                    setTimeout(() => {
-                        showSectionButtons(
-                            course,
-                            lesson1
-                        );
-                    }, 140);
-                }
-            );
-
-            lessonContainer.appendChild(button);
-        });
-
-        /* =========================
-           L1~18ボタン
-           ========================= */
-
-        const lesson18Button =
-            document.createElement("button");
-
-        lesson18Button.className = "course-button";
-        lesson18Button.textContent = "L1~18";
-
-        const scores = getBestScores();
-        const targetSections = [];
-
-        allQuestions.forEach(question => {
-
-            const questionCourse =
-                String(question.course || "").trim();
-
-            const questionLesson =
-                String(question.lesson1 || "").trim();
-
-            const sectionName =
-                String(question.sectionName || "").trim();
-
-            if (
-                questionCourse !== course ||
-                !displayedLessons.includes(questionLesson) ||
-                !sectionName
-            ) {
-                return;
-            }
-
-            const exists =
-                targetSections.some(
-                    item =>
-                        item.lesson1 === questionLesson &&
-                        item.sectionName === sectionName
-                );
-
-            if (!exists) {
-                targetSections.push({
-                    lesson1: questionLesson,
-                    sectionName: sectionName
-                });
-            }
-        });
-
-        const unlocked =
-            (course === "A1" || course === "A2.1") &&
-            targetSections.length > 0 &&
-            targetSections.every(item => {
-
-                const score =
-                    scores[
-                        getScoreKey(
-                            course,
-                            item.lesson1,
-                            item.sectionName
-                        )
-                    ];
-
-                return Number(score || 0) >= 80;
-            });
-
-        lesson18Button.style.background =
-            unlocked ? "#ffff00" : "#d3d3d3";
-
-        lesson18Button.style.cursor =
-            unlocked ? "pointer" : "default";
-
-        lesson18Button.disabled = !unlocked;
-
-        if (unlocked) {
-            lesson18Button.addEventListener(
-                "click",
-                () => {
-                    document.getElementById(
-                        "lesson-test-info"
-                    ).innerHTML =
-                        `${course}&nbsp;&nbsp;L1~18`;
-                    
-             
-                    gtag("event", "select_section", {
-                    course_name: course,
-                    lesson1_name: "L1~18",
-                    section_name: "テスト"
-                        });
-
-
-                    const lessonTestButton =
-                        document.getElementById(
-                            "lesson-test-button"
-                        );
-
-                    lessonTestButton.dataset.course = course;
-                    lessonTestButton.className = "course-button";
-                    lessonTestButton.style.backgroundColor = "#ffff00";
-                    lessonTestButton.style.cursor = "pointer";
-                    lessonTestButton.disabled = false;
-                    lessonTestButton.style.display = "block";
-                    lessonTestButton.style.margin = "0 auto";
-
-                    updateLessonTestRanking(course);
-
-                    document.getElementById(
-                        "start-screen"
-                    ).classList.add("hidden");
-
-                    document.getElementById(
-                        "section-screen"
-                    ).classList.add("hidden");
-
-                    document.getElementById(
-                        "lesson-test-screen"
-                    ).classList.remove("hidden");
-
-                    window.scrollTo(0, 0);
-                }
-            );
-        }
-
-        lessonContainer.appendChild(
-            lesson18Button
-        );
-
-              container.appendChild(lessonContainer);
-    });
-
-    // 親ページへ戻るBackボタン
-    const backButton = document.createElement("button");
-
-    backButton.textContent = "Back";
-    backButton.style.display = "block";
-    backButton.style.margin = "30px auto 20px";
-    backButton.style.padding = "8px 20px";
-    backButton.style.backgroundColor = "#1976d2";
-    backButton.style.color = "white";
-    backButton.style.border = "none";
-    backButton.style.borderRadius = "6px";
-    backButton.style.fontSize = "18px";
-    backButton.style.fontWeight = "bold";
-    backButton.style.cursor = "pointer";
-
-    backButton.addEventListener("click", () => {
-        window.location.href =
-            "https://cpro-room.github.io/JP-Learning/";
-    });
-
-    container.appendChild(backButton);
+        updateTimerDisplay();
+    }, 250);
 }
 
-function showSectionButtons(course, lesson1) {
-    const startScreen =
-        document.getElementById("start-screen");
+function updateTimerDisplay() {
+    const timerElement =
+        document.getElementById("timer");
 
-    const sectionScreen =
-        document.getElementById("section-screen");
+    if (!timerElement) {
+        return;
+    }
 
-    const container =
-        document.getElementById("section-buttons");
+    const minutes =
+        Math.floor(remainingTime / 60);
 
-    container.innerHTML = "";
+    const seconds =
+        remainingTime % 60;
 
-    const sectionInfo =
-        document.createElement("div");
+    timerElement.textContent =
+        String(minutes).padStart(2, "0") +
+        ":" +
+        String(seconds).padStart(2, "0");
+}
 
-    sectionInfo.className =
-        "result-info";
+function startTest(course) {
+    section3AudioPlayCounts = {};
+    reviewMode = false;
 
-    sectionInfo.innerHTML =
-        `${course}&nbsp;&nbsp;${lesson1}`;
+    testStartTime = Date.now();
+    testEndTime = null;
+    testResults = [];
 
-    container.appendChild(
-        sectionInfo
-    );
+    testQuestionsBySection = {};
+    testQuestionOrderBySection = {};
+    testQuestionIdsBySection = {};
 
-    const sections = [];
+    const courseQuestions =
+        getCourseQuestions(course);
 
-    allQuestions.forEach(question => {
+    if (courseQuestions.length === 0) {
+        alert(
+            "このコースには現在、問題がありません。"
+        );
+        return;
+    }
+
+    startTimer();
+
+    availableSections = [];
+
+    courseQuestions.forEach(question => {
+        const sectionNumber =
+            getSectionNumber(question.section);
+
         if (
-            String(question.course || "").trim() === course &&
-            String(question.lesson1 || "").trim() === lesson1
+            !availableSections.includes(sectionNumber)
         ) {
-            const sectionName =
-                String(question.sectionName || "").trim();
-
-            if (
-                sectionName &&
-                !sections.includes(sectionName)
-            ) {
-                sections.push(sectionName);
-            }
+            availableSections.push(sectionNumber);
         }
     });
 
-    sections.forEach(sectionName => {
-        const button =
-            document.createElement("button");
+    availableSections.sort(
+        (a, b) => a - b
+    );
 
-        button.className = "course-button";
-
-        if (sectionName.startsWith("ことば")) {
-            button.classList.add("section-kotoba");
-        } else if (sectionName.startsWith("かんじ")) {
-            button.classList.add("section-kanji");
-        } else if (sectionName.startsWith("かいわ")) {
-            button.classList.add("section-kaiwa");
-        } else if (sectionName.startsWith("ちょうかい")) {
-            button.classList.add("section-choukai");
-        } else if (sectionName.startsWith("どっかい")) {
-            button.classList.add("section-dokkai");
-        }
-
-        const scores = getBestScores();
-
-        const scoreKey =
-            getScoreKey(
-                course,
-                lesson1,
-                sectionName
+    availableSections.forEach(sectionNumber => {
+        const questions =
+            getQuestionsForSection(
+                sectionNumber,
+                course
             );
 
-        const sectionText =
-            document.createElement("span");
+        testQuestionsBySection[sectionNumber] =
+            [...questions];
 
-        sectionText.textContent = sectionName;
-        sectionText.style.paddingRight = "4em";
+        testQuestionOrderBySection[sectionNumber] =
+            questions.map(question => question.id);
 
-        button.appendChild(sectionText);
-
-        const scoreText =
-            document.createElement("span");
-
-        scoreText.textContent =
-            `　${scores[scoreKey] !== undefined ? scores[scoreKey] : 0}%`;
-
-        scoreText.style.color = "blue";
-        scoreText.style.position = "absolute";
-        scoreText.style.right = "1em";
-
-        button.style.position = "relative";
-
-        button.appendChild(scoreText);
-
-        button.addEventListener(
-            "click",
-            () => {
-                gtag("event", "select_section", {
-                    course_name: course,
-                    lesson1_name: lesson1,
-                    section_name: sectionName
-                });
-
-                setTimeout(() => {
-                    startQuiz(
-                        course,
-                        lesson1,
-                        sectionName
-                    );
-                }, 140);
-            }
-        );
-
-        container.appendChild(button);
+        testQuestionIdsBySection[sectionNumber] =
+            questions.map(question => question.id);
     });
 
-    const backButton =
-        document.createElement("button");
+    currentSectionNumber =
+        availableSections[0];
 
-    backButton.className = "section-back-button";
-    backButton.textContent = "Back";
+    currentQuestions =
+        [...testQuestionsBySection[currentSectionNumber]];
 
-    backButton.addEventListener(
-        "click",
-        () => {
-            sectionScreen.classList.add("hidden");
-            startScreen.classList.remove("hidden");
+    currentQuestionIndex = 0;
 
-            window.scrollTo(0, 0);
-        }
-    );
+    userAnswers =
+        new Array(courseQuestions.length).fill(null);
 
-    container.appendChild(backButton);
+    selectedCourseElement.textContent = course;
 
     startScreen.classList.add("hidden");
-    sectionScreen.classList.remove("hidden");
+    quizScreen.classList.remove("hidden");
 
-    window.scrollTo(0, 0);
+    createQuestionButtons();
+    updateSectionNavigation();
+    showQuestion(0);
+
+    scrollToTop();
 }
 
-document.getElementById(
-    "lesson-test-button"
-).addEventListener(
-    "click",
-    () => {
-        const course =
-            document.getElementById(
-                "lesson-test-button"
-            ).dataset.course;
-
-        startLessonTest(course);
-    }
-);
-
-function startLessonTest(course) {
-
-    selectedCourse = course;
-    selectedLesson = "L1~18";
-    selectedSection = "Section1";
-
-    confirmationMode = false;
-
-    const type1 =
-        "Look at the illustration and choose the correct word.";
-
-    const type2 =
-        "Read the sentence and choose the word that fits in (      ) the most.";
-
-    const type3 =
-        "How do you write the underlined kanji word in hiragana? Choose the correct one.";
-
-    const type4 =
-        "Read the sentence and choose the kanji word that fits in (    ) the most?";
-
-    function selectThreeBalanced(questions) {
-
-        const groups = displayedLessons.map(
-            lesson1 =>
-                questions.filter(
-                    question =>
-                        String(question.lesson1 || "").trim() === lesson1
-                )
-        );
-
-        const selected = [];
-
-        groups.forEach(group => {
-            if (group.length > 0) {
-                const shuffled = [...group];
-                shuffleArray(shuffled);
-                selected.push(shuffled[0]);
-            }
-        });
-
-        if (selected.length < 3) {
-
-            const remaining =
-                questions.filter(
-                    question =>
-                        !selected.includes(question)
-                );
-
-            shuffleArray(remaining);
-
-            selected.push(
-                ...remaining.slice(
-                    0,
-                    3 - selected.length
-                )
-            );
-        }
-
-        shuffleArray(selected);
-
-        return selected.slice(0, 3);
-    }
-
-    const selectBalancedQuestions = (
-        questions,
-        count
-    ) => {
-
-        const groups =
-            displayedLessons.map(
-                lesson1 =>
-                    questions.filter(
-                        question =>
-                            String(question.lesson1 || "").trim() === lesson1
-                    )
-            );
-
-        const selected = [];
-
-        const baseCount =
-            Math.floor(count / groups.length);
-
-        const remainder =
-            count % groups.length;
-
-        groups.forEach((group, index) => {
-
-            const target =
-                baseCount +
-                (index < remainder ? 1 : 0);
-
-            const shuffled = [...group];
-
-            shuffleArray(shuffled);
-
-            selected.push(
-                ...shuffled.slice(0, target)
-            );
-        });
-
-        return selected;
-    };
-
-    const section2Questions =
-        allQuestions.filter(
-            question =>
-                String(question.course || "").trim() === course &&
-                String(question.section || "").trim() === "Section2"
-        );
-
-    const selectedSection2Questions =
-        selectBalancedQuestions(
-            section2Questions,
-            12
-        );
-
-    const section3Questions =
-        allQuestions.filter(
-            question =>
-                String(question.course || "").trim() === course &&
-                String(question.section || "").trim() === "Section3"
-        );
-
-    const section3Units = [];
-
-    section3Questions.forEach(question => {
-
-        const subQuestions =
-            parseSubQuestions(question.khmerQuestion);
-
-        const count =
-            subQuestions.length > 0
-                ? subQuestions.length
-                : 1;
-
-        section3Units.push({
-            question: question,
-            count: count
-        });
-    });
-
-    const selectSection3Balanced = (
-        units,
-        targetCount
-    ) => {
-
-        const groups =
-            displayedLessons.map(
-                lesson1 =>
-                    units.filter(
-                        unit =>
-                            String(
-                                unit.question.lesson1 || ""
-                            ).trim() === lesson1
-                    )
-            );
-
-        const selected = [];
-        let totalCount = 0;
-
-        const targetPerGroup =
-            Math.floor(targetCount / groups.length);
-
-        groups.forEach(group => {
-
-            const shuffled = [...group];
-
-            shuffleArray(shuffled);
-
-            let groupCount = 0;
-
-            for (const unit of shuffled) {
-
-                if (
-                    groupCount + unit.count <=
-                    targetPerGroup
-                ) {
-                    selected.push(unit.question);
-                    groupCount += unit.count;
-                    totalCount += unit.count;
-                }
-            }
-        });
-
-        const remaining =
-            units.filter(
-                unit =>
-                    !selected.includes(unit.question)
-            );
-
-        shuffleArray(remaining);
-
-        for (const unit of remaining) {
-
-            if (totalCount >= targetCount) {
-                break;
-            }
-
-            selected.push(unit.question);
-            totalCount += unit.count;
-        }
-
-        return selected;
-    };
-
-    const selectedSection3Questions =
-        selectSection3Balanced(
-            section3Units,
-            12
-        );
-
-    const section4Questions =
-        allQuestions.filter(
-            question =>
-                String(question.course || "").trim() === course &&
-                String(question.section || "").trim() === "Section4"
-        );
-
-    const section4Units = [];
-
-    section4Questions.forEach(question => {
-
-        const subQuestions =
-            parseSubQuestions(question.question);
-
-        const count =
-            subQuestions.length > 0
-                ? subQuestions.length
-                : 1;
-
-        section4Units.push({
-            question: question,
-            count: count
-        });
-    });
-
-    const selectSection4Balanced = (
-        units,
-        targetCount
-    ) => {
-
-        const groups =
-            displayedLessons.map(
-                lesson1 =>
-                    units.filter(
-                        unit =>
-                            String(
-                                unit.question.lesson1 || ""
-                            ).trim() === lesson1
-                    )
-            );
-
-        const selected = [];
-        let totalCount = 0;
-
-        const targetPerGroup =
-            Math.floor(targetCount / groups.length);
-
-        groups.forEach(group => {
-
-            const shuffled = [...group];
-
-            shuffleArray(shuffled);
-
-            let groupCount = 0;
-
-            for (const unit of shuffled) {
-
-                if (
-                    groupCount + unit.count <=
-                    targetPerGroup
-                ) {
-                    selected.push(unit.question);
-                    groupCount += unit.count;
-                    totalCount += unit.count;
-                }
-            }
-        });
-
-        const remaining =
-            units.filter(
-                unit =>
-                    !selected.includes(unit.question)
-            );
-
-        shuffleArray(remaining);
-
-        for (const unit of remaining) {
-
-            if (totalCount >= targetCount) {
-                break;
-            }
-
-            selected.push(unit.question);
-            totalCount += unit.count;
-        }
-
-        return selected;
-    };
-
-    const selectedSection4Questions =
-        selectSection4Balanced(
-            section4Units,
-            12
-        );
-
-    const section1Questions =
-        allQuestions.filter(
-            question =>
-                String(question.course || "").trim() === course &&
-                String(question.section || "").trim() === "Section1"
-        );
-
-    const questions1 =
-        section1Questions.filter(
-            question =>
-                String(question.englishQuestion || "").trim() === type1
-        );
-
-    const questions2 =
-        section1Questions.filter(
-            question =>
-                String(question.englishQuestion || "").trim() === type2 &&
-                String(question.sectionName || "").trim() === "ことば"
-        );
-
-    const questions3 =
-        section1Questions.filter(
-            question =>
-                String(question.englishQuestion || "").trim() === type3
-        );
-
-    const questions4 =
-        section1Questions.filter(
-            question =>
-                String(question.englishQuestion || "").trim() === type4 &&
-                String(question.sectionName || "").trim() === "かんじ"
-        );
-
-    currentQuestions = [
-        ...selectThreeBalanced(questions1),
-        ...selectThreeBalanced(questions2),
-        ...selectThreeBalanced(questions3),
-        ...selectThreeBalanced(questions4),
-        ...selectedSection2Questions,
-        ...selectedSection3Questions,
-        ...selectedSection4Questions
-    ];
-
-    currentQuestionIndex = 0;
-
-    displayedChoiceSets =
-        new Array(currentQuestions.length).fill(null);
-
-    userAnswers =
-        new Array(currentQuestions.length).fill(null);
-
-    questionResults = [];
-
-    document
-        .getElementById("lesson-test-screen")
-        .classList.add("hidden");
-
-    document
-        .getElementById("quiz-screen")
-        .classList.remove("hidden");
-
-    const quizScreen =
-        document.getElementById("quiz-screen");
-
-    quizScreen.className = "course-screen";
-    quizScreen.dataset.course = course;
-
-    showQuestion();
-    createQuestionJumpButtons();
-
-    window.scrollTo(0, 0);
-}
-
-function startQuiz(course, lesson1, sectionName) {
-    selectedCourse = course;
-    selectedLesson = lesson1;
-    selectedSection = sectionName;
-
-    confirmationMode = false;
-
-    const quizScreen =
-        document.getElementById("quiz-screen");
-
-    quizScreen.className = "course-screen";
-    quizScreen.dataset.course = course;
-
-    currentQuestions = allQuestions.filter(
+function getCourseQuestions(course) {
+    return allQuestions.filter(
         question =>
-            String(question.course || "").trim() === course &&
-            String(question.lesson1 || "").trim() === lesson1 &&
-            String(question.sectionName || "").trim() === sectionName
-    );
-
-    if (currentQuestions.length === 0) {
-        alert("このコースには問題がありません。");
-        return;
-    }
-
-    currentQuestions = [...currentQuestions];
-
-    shuffleArray(currentQuestions);
-
-    currentQuestionIndex = 0;
-
-    displayedChoiceSets =
-        new Array(currentQuestions.length).fill(null);
-
-    userAnswers =
-        new Array(currentQuestions.length).fill(null);
-
-    questionResults = [];
-
-    document
-        .getElementById("start-screen")
-        .classList.add("hidden");
-
-    document
-        .getElementById("section-screen")
-        .classList.add("hidden");
-
-    document
-        .getElementById("result-screen")
-        .classList.add("hidden");
-
-    document
-        .getElementById("quiz-screen")
-        .classList.remove("hidden");
-
-    showQuestion();
-    createQuestionJumpButtons();
-
-    window.scrollTo(0, 0);
-}
-
-function showQuestion() {
-    window.scrollTo(0, 0);
-
-    const question =
-        currentQuestions[currentQuestionIndex];
-
-    const questionArea =
-        document.getElementById("question-area");
-
-    document.getElementById("quiz-screen").dataset.section =
-        question.section || "";
-
-    questionArea.innerHTML = "";
-
-    document.getElementById("question-number").textContent =
-        `${currentQuestionIndex + 1} / ${currentQuestions.length}`;
-
-    const subQuestions =
-        question.section === "Section3"
-            ? parseSubQuestions(question.khmerQuestion)
-            : parseSubQuestions(question.question);
-
-    if (subQuestions.length === 0) {
-        const questionContent =
-            document.createElement("div");
-
-        questionContent.className = "question-content";
-
-        if (
-            question.section === "Section3" &&
-            question.khmerQuestion &&
-            question.khmerQuestion.trim()
-        ) {
-            const khmerText =
-                document.createElement("div");
-
-            khmerText.className =
-                "question-text khmer-question-text";
-
-            khmerText.innerHTML =
-                formatText(question.khmerQuestion);
-
-            questionContent.appendChild(khmerText);
-        }
-
-        if (question.section === "Section3") {
-            const questionLines =
-                String(question.question || "")
-                    .split(/\r?\n|<br\s*\/?>/i)
-                    .map(line => line.trim())
-                    .filter(Boolean);
-
-            const textLines = [];
-
-            questionLines.forEach(line => {
-                const lower =
-                    line.toLowerCase();
-
-                if (
-                    lower.endsWith(".mp3") ||
-                    lower.endsWith(".wav") ||
-                    lower.endsWith(".ogg") ||
-                    lower.endsWith(".png") ||
-                    lower.endsWith(".jpg") ||
-                    lower.endsWith(".jpeg") ||
-                    lower.endsWith(".gif") ||
-                    lower.endsWith(".webp")
-                ) {
-                    addMedia(
-                        line,
-                        questionContent,
-                        "question"
-                    );
-                } else {
-                    textLines.push(line);
-                }
-            });
-
-            if (textLines.length > 0) {
-                const questionText =
-                    document.createElement("div");
-
-                questionText.className = "question-text";
-
-                questionText.innerHTML =
-                    formatText(
-                        textLines.join("\n")
-                    );
-
-                questionContent.appendChild(
-                    questionText
-                );
-
-                questionContent.style.marginBottom =
-                    "0.5em";
-            }
-        } else if (
-            question.section === "Section4" &&
-            question.question &&
-            question.question.trim()
-        ) {
-            if (
-                question.khmerQuestion &&
-                question.khmerQuestion.trim()
-            ) {
-                const khmerSpace =
-                    document.createElement("div");
-
-                khmerSpace.style.height = "47px";
-
-                questionContent.appendChild(
-                    khmerSpace
-                );
-
-                const khmerText =
-                    document.createElement("div");
-
-                khmerText.className =
-                    "question-text khmer-question-text";
-
-                khmerText.innerHTML =
-                    formatText(question.khmerQuestion);
-
-                questionContent.appendChild(
-                    khmerText
-                );
-            }
-
-            const questionLines =
-                String(question.question)
-                    .split(/\r?\n|<br\s*\/?>/i)
-                    .map(line => line.trim())
-                    .filter(Boolean);
-
-            const textLines = [];
-
-            questionLines.forEach(line => {
-                const lower =
-                    line.toLowerCase();
-
-                if (
-                    lower.endsWith(".png") ||
-                    lower.endsWith(".jpg") ||
-                    lower.endsWith(".jpeg") ||
-                    lower.endsWith(".gif") ||
-                    lower.endsWith(".webp")
-                ) {
-                    addMedia(
-                        line,
-                        questionContent,
-                        "question"
-                    );
-                } else {
-                    textLines.push(line);
-                }
-            });
-
-            if (textLines.length > 0) {
-                const questionText =
-                    document.createElement("div");
-
-                questionText.className = "question-text";
-
-                questionText.innerHTML =
-                    formatText(
-                        textLines.join("\n")
-                    );
-
-                questionContent.appendChild(
-                    questionText
-                );
-            }
-        } else if (
-            question.question &&
-            question.question.trim()
-        ) {
-            const questionText =
-                document.createElement("div");
-
-            questionText.className = "question-text";
-
-            questionText.innerHTML =
-                formatText(question.question);
-
-            questionContent.appendChild(
-                questionText
-            );
-        }
-
-        if (
-            question.section !== "Section3" &&
-            question.section !== "Section1" &&
-            question.section !== "Section2" &&
-            question.section !== "Section4" &&
-            question.khmerQuestion &&
-            question.khmerQuestion.trim()
-        ) {
-            const khmerText =
-                document.createElement("div");
-
-            khmerText.className =
-                "question-text khmer-question-text";
-
-            khmerText.innerHTML =
-                formatText(question.khmerQuestion);
-
-            questionContent.appendChild(
-                khmerText
-            );
-        }
-
-        addMedia(
-            question.questionImage,
-            questionContent,
-            "question"
-        );
-
-        questionArea.appendChild(
-            questionContent
-        );
-
-        showNormalChoices(
-            question,
-            questionArea
-        );
-    } else {
-        const firstSubQuestionIndex =
-            question.question.search(/\(\d+\)/);
-
-        if (firstSubQuestionIndex > 0) {
-            let intro =
-                question.question.substring(
-                    0,
-                    firstSubQuestionIndex
-                ).trim();
-
-            intro = intro.replace(
-                /[^<>\s]+\.(png|jpg|jpeg|gif|webp)/gi,
-                ""
-            ).trim();
-
-            if (intro) {
-                const questionText =
-                    document.createElement("div");
-
-                questionText.className = "question-text";
-
-                questionText.innerHTML =
-                    formatText(intro);
-
-                questionArea.appendChild(
-                    questionText
-                );
-            }
-        }
-
-        if (
-            question.khmerQuestion &&
-            question.khmerQuestion.trim()
-        ) {
-            const khmerText =
-                document.createElement("div");
-
-            khmerText.className = "question-text";
-
-            const khmerIntro =
-                question.section === "Section3"
-                    ? question.khmerQuestion
-                        .split(/\(\d+\)/)[0]
-                        .trim()
-                    : question.khmerQuestion;
-
-            khmerText.innerHTML =
-                formatText(khmerIntro);
-
-            questionArea.appendChild(
-                khmerText
-            );
-        }
-
-        if (question.section === "Section3") {
-            addMedia(
-                question.questionImage,
-                questionArea,
-                "question"
-            );
-
-            addMedia(
-                question.audio,
-                questionArea,
-                "question"
-            );
-        } else {
-            const questionImageMatch =
-                question.question.match(
-                    /([^<>\s]+\.(png|jpg|jpeg|gif|webp))/i
-                );
-
-            if (questionImageMatch) {
-                addMedia(
-                    questionImageMatch[1],
-                    questionArea,
-                    "question"
-                );
-            }
-        }
-
-        showSubQuestions(
-            question,
-            subQuestions,
-            questionArea
-        );
-    }
-
-    updateNextButton();
-    updateQuestionJumpButtons();
-}
-
-function showNormalChoices(question, container) {
-    const questionIndex =
-        currentQuestionIndex;
-
-    let choices =
-        displayedChoiceSets[questionIndex];
-
-    if (!choices) {
-        choices = (question.choices || []).map(
-            (choice, index) => ({
-                text: String(choice.text || ""),
-                image: String(choice.image || ""),
-                audio: String(choice.audio || ""),
-                correct: choice.correct === true,
-                _choiceIndex: index
-            })
-        );
-
-        choices = prepareChoices(choices);
-
-        displayedChoiceSets[questionIndex] =
-            choices;
-    }
-
-    showChoices(
-        choices,
-        container,
-        questionIndex,
-        0
+            String(
+                question.course || ""
+            ).trim() === course
     );
 }
 
-function parseSubQuestions(text) {
-    if (!text) {
-        return [];
-    }
-
-    const lines =
-        text.split(/\r?\n|<br\s*\/?>/i);
-
-    const result = [];
-
-    lines.forEach(line => {
-        const match =
-            line.match(
-                /^\s*\((\d+)\)\s*(.*)$/
-            );
-
-        if (match) {
-            result.push({
-                number: Number(match[1]),
-                text: match[2].trim()
-            });
-        }
-    });
-
-    return result;
-}
-
-function showSubQuestions(
-    question,
-    subQuestions,
-    container
-) {
-    const choiceGroups =
-        createChoiceGroups(
-            question,
-            subQuestions.length
-        );
-
-    subQuestions.forEach(
-        (subQuestion, index) => {
-            const subContainer =
-                document.createElement("div");
-
-            subContainer.className =
-                "subquestion";
-
-            const title =
-                document.createElement("div");
-
-            title.className =
-                "subquestion-text";
-
-            title.innerHTML =
-                `(${subQuestion.number}) ${formatText(subQuestion.text)}`;
-
-            subContainer.appendChild(title);
-
-            const choices =
-                choiceGroups[index] || [];
-
-            showChoices(
-                choices,
-                subContainer,
-                currentQuestionIndex,
-                index
-            );
-
-            container.appendChild(
-                subContainer
-            );
-        }
+function getCurrentCourseQuestions() {
+    return getCourseQuestions(
+        selectedCourseElement.textContent
     );
 }
 
-function createChoiceGroups(
-    question,
-    subQuestionCount
-) {
-    const questionIndex =
-        currentQuestionIndex;
-
-    if (displayedChoiceSets[questionIndex]) {
-        return displayedChoiceSets[questionIndex];
+function getSectionNumber(sectionName) {
+    if (!sectionName) {
+        return 0;
     }
 
-    const groups = [];
-
-    for (
-        let i = 0;
-        i < subQuestionCount;
-        i++
-    ) {
-        const choices = [];
-
-        (question.choices || []).forEach(choice => {
-            const imageParts =
-                splitMediaValues(choice.image);
-
-            const audioParts =
-                splitMediaValues(choice.audio);
-
-            let text = "";
-            let image = "";
-
-            if (
-                question.section === "Section4" &&
-                imageParts.length >= 2
-            ) {
-                if (i === 0) {
-                    if (
-                        /\.(png|jpg|jpeg|gif|webp)$/i.test(
-                            imageParts[0]
-                        )
-                    ) {
-                        image = imageParts[0];
-                    } else {
-                        text =
-                            imageParts[0]
-                                .replace(/^image\//i, "")
-                                .trim();
-                    }
-                } else if (i === 1) {
-                    image =
-                        imageParts[1];
-                }
-            } else {
-                /*
-                 * それ以外は従来どおり
-                 */
-                const textParts =
-                    String(choice.text || "")
-                        .split(/<br\s*\/?>/i)
-                        .map(value => value.trim());
-
-                text =
-                    textParts[i] || "";
-
-                image =
-                    imageParts[i] || "";
-
-                if (
-                    /\.(png|jpg|jpeg|gif|webp)$/i.test(text)
-                ) {
-                    image = text;
-                    text = "";
-                }
-            }
-
-            choices.push({
-                text: text,
-                image: image,
-                audio: audioParts[i] || "",
-                correct: choice.correct === true
-            });
-        });
-
-        groups.push(
-            prepareChoices(choices)
-        );
-    }
-
-    displayedChoiceSets[questionIndex] =
-        groups;
-
-    return groups;
-}
-
-function prepareChoices(choices) {
-    const result =
-        choices
-            .filter(choice =>
-                choice.text ||
-                choice.image ||
-                choice.audio
-            )
-            .map((choice, index) => ({
-                ...choice,
-                _choiceIndex:
-                    choice._choiceIndex !== undefined
-                        ? choice._choiceIndex
-                        : index
-            }));
-
-    shuffleArray(result);
-
-    return result;
-}
-
-function showChoices(
-    choices,
-    container,
-    questionIndex,
-    subIndex
-) {
-    const list =
-        document.createElement("div");
-
-    list.className = "choice-list";
-
-    const question =
-        currentQuestions[questionIndex];
-
-    const isLargeImageChoice =
-        question &&
-        (
-            question.section === "Section3" ||
-            question.section === "Section4"
+    const match =
+        String(sectionName).match(
+            /Section(\d+)/i
         );
 
-    choices.forEach(
-        choice => {
-            const button =
-                document.createElement("button");
-
-            button.className =
-                "choice-button";
-
-            if (
-                isLargeImageChoice &&
-                choice.image
-            ) {
-                button.classList.add(
-                    "choice-with-image"
-                );
-            }
-
-            const content =
-                document.createElement("div");
-
-            content.className =
-                "choice-content";
-
-            if (choice.text) {
-                const text =
-                    document.createElement("span");
-
-                text.className =
-                    "choice-text";
-
-                text.innerHTML =
-                    formatText(choice.text);
-
-                content.appendChild(text);
-            }
-
-            addMedia(
-                choice.image,
-                content,
-                "choice"
-            );
-
-            addMedia(
-                choice.audio,
-                content,
-                "choice"
-            );
-
-            button.appendChild(content);
-
-            const savedAnswer =
-                userAnswers[questionIndex] &&
-                userAnswers[questionIndex][subIndex];
-
-            if (
-                savedAnswer &&
-                savedAnswer.choiceIndex ===
-                    choice._choiceIndex
-            ) {
-                button.classList.add("selected");
-            }
-
-            if (!confirmationMode) {
-                button.addEventListener(
-                    "click",
-                    () => {
-                        if (confirmationMode) {
-                            return;
-                        }
-
-                        const buttons =
-                            list.querySelectorAll(
-                                ".choice-button"
-                            );
-
-                        buttons.forEach(
-                            b =>
-                                b.classList.remove(
-                                    "selected"
-                                )
-                        );
-
-                        button.classList.add(
-                            "selected"
-                        );
-
-                        saveAnswer(
-                            questionIndex,
-                            subIndex,
-                            choice
-                        );
-                    }
-                );
-            } else {
-                button.disabled = true;
-                button.style.pointerEvents = "none";
-            }
-
-            list.appendChild(button);
-        }
-    );
-
-    container.appendChild(list);
-
-    requestAnimationFrame(() => {
-        fitChoiceText(list);
-    });
+    return match ? Number(match[1]) : 0;
 }
 
-function fitChoiceText(container) {
-    const buttons =
-        container.querySelectorAll(
-            ".choice-button:not(.choice-with-image)"
+function getQuestionsForSection(sectionNumber, course) {
+    const sectionQuestions =
+        getCourseQuestions(course).filter(
+            question =>
+                getSectionNumber(question.section) ===
+                sectionNumber
         );
 
-    buttons.forEach(button => {
-        const content =
-            button.querySelector(".choice-content");
+    shuffleArray(sectionQuestions);
 
-        const text =
-            button.querySelector(".choice-text");
-
-        if (!content || !text) {
-            return;
-        }
-
-        const maxFontSize = 18;
-        const minFontSize = 8;
-
-        const measure =
-            document.createElement("span");
-
-        measure.innerHTML =
-            text.innerHTML;
-
-        const style =
-            window.getComputedStyle(text);
-
-        measure.style.position = "absolute";
-        measure.style.visibility = "hidden";
-        measure.style.whiteSpace = "nowrap";
-        measure.style.width = "max-content";
-        measure.style.fontFamily = style.fontFamily;
-        measure.style.fontWeight = style.fontWeight;
-        measure.style.fontStyle = style.fontStyle;
-        measure.style.letterSpacing = style.letterSpacing;
-        measure.style.fontSize = `${maxFontSize}px`;
-
-        document.body.appendChild(measure);
-
-        const textWidth =
-            measure.getBoundingClientRect().width;
-
-        const availableWidth =
-            content.getBoundingClientRect().width;
-
-        measure.remove();
-
-        if (textWidth <= availableWidth) {
-            text.style.fontSize =
-                `${maxFontSize}px`;
-
-            return;
-        }
-
-        const ratio =
-            availableWidth / textWidth;
-
-        let fontSize =
-            maxFontSize * ratio;
-
-        fontSize =
-            Math.max(
-                minFontSize,
-                Math.floor(fontSize * 10) / 10
-            );
-
-        text.style.fontSize =
-            `${fontSize}px`;
-    });
-}
-
-window.addEventListener(
-    "resize",
-    () => {
-        document
-            .querySelectorAll(".choice-list")
-            .forEach(list => {
-                fitChoiceText(list);
-            });
-    }
-);
-
-function saveAnswer(
-    questionIndex,
-    subIndex,
-    choice
-) {
-    if (!userAnswers[questionIndex]) {
-        userAnswers[questionIndex] = [];
-    }
-
-    userAnswers[questionIndex][subIndex] = {
-        correct: choice.correct,
-        choiceIndex: choice._choiceIndex
-    };
-}
-
-document
-    .getElementById("back-button")
-    .addEventListener(
-        "click",
-        () => {
-            if (currentQuestionIndex > 0) {
-                currentQuestionIndex--;
-                showQuestion();
-            }
-        }
-    );
-
-function updateNextButton() {
-    const button =
-        document.getElementById("next-button");
-
-    if (
-        currentQuestionIndex ===
-        currentQuestions.length - 1
-    ) {
-        button.textContent = "Finish";
-
-        button.classList.add(
-            "finish-button"
-        );
-    } else {
-        button.textContent = "Next";
-
-        button.classList.remove(
-            "finish-button"
-        );
-    }
-}
-
-document
-    .getElementById("next-button")
-    .addEventListener(
-        "click",
-        () => {
-            if (
-                currentQuestionIndex <
-                currentQuestions.length - 1
-            ) {
-                currentQuestionIndex++;
-                showQuestion();
-            } else {
-                if (confirmationMode) {
-                    document
-                        .querySelectorAll("audio")
-                        .forEach(audio => audio.pause());
-
-                    document
-                        .getElementById("quiz-screen")
-                        .classList.add("hidden");
-
-                    document
-                        .getElementById("question-number")
-                        .textContent = "";
-
-                    document
-                        .getElementById("result-screen")
-                        .classList.remove("hidden");
-                } else {
-                    document
-                        .querySelectorAll("audio")
-                        .forEach(audio => audio.pause());
-
-                    calculateResult();
-                }
-            }
-        }
-    );
-
-function createQuestionJumpButtons() {
-    const bar =
-        document.getElementById(
-            "question-jump-bar"
-        );
-
-    bar.innerHTML = "";
-
-    bar.style.position = "absolute";
-    bar.style.left = "0";
-    bar.style.top = "86px";
-    bar.style.width = "46px";
-    bar.style.height = "auto";
-    bar.style.display = "block";
-    bar.style.padding = "4px";
-    bar.style.margin = "0";
-    bar.style.overflow = "visible";
-    bar.style.background = "#ffffff";
-    bar.style.borderRight = "1px solid #ccc";
-    bar.style.borderTop = "none";
-    bar.style.zIndex = "1000";
-
-    currentQuestions.forEach(
+    sectionQuestions.forEach(
         (question, index) => {
-            const button =
-                document.createElement("button");
-
-            button.className =
-                "question-jump-button";
-
-            button.textContent =
-                index + 1;
-
-            button.style.display = "block";
-            button.style.width = "38px";
-            button.style.minWidth = "38px";
-            button.style.height = "34px";
-            button.style.margin = "0 0 4px 0";
-            button.style.padding = "0";
-
-            button.addEventListener(
-                "click",
-                () => {
-                    currentQuestionIndex = index;
-
-                    showQuestion();
-                    updateQuestionJumpButtons();
-
-                    window.scrollTo(0, 0);
-                }
-            );
-
-            bar.appendChild(button);
+            question._testOrder = index;
+            prepareRandomChoices(question);
         }
     );
 
-    updateQuestionJumpButtons();
-}
-
-function updateQuestionJumpButtons() {
-    const buttons =
-        document.querySelectorAll(
-            ".question-jump-button"
-        );
-
-    buttons.forEach(
-        (button, index) => {
-            button.classList.toggle(
-                "current",
-                index === currentQuestionIndex
-            );
-
-            const question =
-                currentQuestions[index];
-
-            const subQuestions =
-                parseSubQuestions(
-                    question.section === "Section3"
-                        ? question.khmerQuestion
-                        : question.question
-                );
-
-            let answered = false;
-
-            if (subQuestions.length > 0) {
-                const answers =
-                    userAnswers[index];
-
-                answered =
-                    Array.isArray(answers) &&
-                    answers.length ===
-                        subQuestions.length &&
-                    subQuestions.every(
-                        (_, subIndex) =>
-                            answers[subIndex]
-                    );
-            } else {
-                answered =
-                    Array.isArray(userAnswers[index]) &&
-                    userAnswers[index].some(
-                        answer => answer
-                    );
-            }
-
-            button.classList.toggle(
-                "answered",
-                answered
-            );
-        }
-    );
-}
-
-function updateQuestionJumpBarHeight() {
-    const bar =
-        document.getElementById(
-            "question-jump-bar"
-        );
-
-    if (!bar) {
-        return;
-    }
-
-    document.body.style.paddingBottom =
-        `${bar.offsetHeight + 20}px`;
-}
-
-function calculateResult() {
-    questionResults = [];
-
-    currentQuestions.forEach(
-        (question, index) => {
-            const answers =
-                userAnswers[index];
-
-            const subQuestions =
-                parseSubQuestions(
-                    question.section === "Section3"
-                        ? question.khmerQuestion
-                        : question.question
-                );
-
-            let correct = false;
-            let subResults = [];
-
-            if (subQuestions.length > 0) {
-                subResults =
-                    subQuestions.map(
-                        (_, subIndex) => {
-                            const answer =
-                                Array.isArray(answers)
-                                    ? answers[subIndex]
-                                    : null;
-
-                            return {
-                                number:
-                                    subQuestions[subIndex].number,
-
-                                correct:
-                                    answer &&
-                                    answer.correct === true
-                            };
-                        }
-                    );
-
-                correct =
-                    subResults.length > 0 &&
-                    subResults.every(
-                        result =>
-                            result.correct === true
-                    );
-            } else if (
-                Array.isArray(answers) &&
-                answers.length > 0
-            ) {
-                correct =
-                    answers.every(
-                        answer =>
-                            answer &&
-                            answer.correct === true
-                    );
-            }
-
-            questionResults.push({
-                questionNumber: index + 1,
-                correct,
-                subResults:
-                    question.section === "Section4" ||
-                    question.section === "Section3"
-                        ? subResults
-                        : []
-            });
-        }
-    );
-
-    let totalAnswers = 0;
-    let correctAnswers = 0;
-
-    currentQuestions.forEach(
-        (question, index) => {
-            const answers =
-                userAnswers[index];
-
-            const subQuestions =
-                parseSubQuestions(
-                    question.section === "Section3"
-                        ? question.khmerQuestion
-                        : question.question
-                );
-
-            if (subQuestions.length > 0) {
-                totalAnswers +=
-                    subQuestions.length;
-
-                if (Array.isArray(answers)) {
-                    correctAnswers +=
-                        answers.filter(
-                            answer =>
-                                answer &&
-                                answer.correct === true
-                        ).length;
-                }
-            } else {
-                totalAnswers++;
-
-                if (
-                    Array.isArray(answers) &&
-                    answers.length > 0 &&
-                    answers.every(
-                        answer =>
-                            answer &&
-                            answer.correct === true
-                    )
-                ) {
-                    correctAnswers++;
-                }
-            }
-        }
-    );
-
-    const percentage =
-        totalAnswers === 0
-            ? 0
-            : Math.round(
-                correctAnswers /
-                totalAnswers *
-                100
-            );
-
-    saveBestScore(
-        selectedCourse,
-        selectedLesson,
-        selectedSection,
-        percentage
-    );
-
-    createCourseButtons();
-
-    if (selectedLesson !== "L1~18") {
-        createDogAnimation();
-    }
-
-    if (selectedLesson === "L1~18") {
-        saveLessonTestScore(
-            selectedCourse,
-            percentage
-        );
-    }
-
-showResultScreen(
-    correctAnswers,
-    totalAnswers,
-    percentage
-);
-
-if (
-    selectedLesson === "L1~18" &&
-    (selectedCourse === "A1" || selectedCourse === "A2.1")
-) {
-    startSakuraAnimationIfQualified();
-}
-}
-
-function showResultScreen(
-    correctCount,
-    total,
-    percentage
-) {
-    document
-        .getElementById("quiz-screen")
-        .classList.add("hidden");
-
-    document
-        .getElementById("question-number")
-        .textContent = "";
-
-    document
-        .getElementById("result-screen")
-        .classList.remove("hidden");
-
-    const resultTitle =
-        document.querySelector(
-            "#result-screen h1"
-        );
-
-    resultTitle.innerHTML =
-        `<ruby>結果<rt>けっか</rt></ruby>　លទ្ធផល`;
-
-    const oldResultInfo =
-        document.querySelector(
-            "#result-screen .result-info"
-        );
-
-    if (oldResultInfo) {
-        oldResultInfo.remove();
-    }
-
-    const resultInfo =
-        document.createElement("div");
-
-    resultInfo.className =
-        "result-info";
-
-    resultInfo.innerHTML =
-        selectedLesson === "L1~18"
-            ? `${selectedCourse}&nbsp;&nbsp;${selectedLesson}`
-            : `${selectedCourse}&nbsp;&nbsp;${selectedLesson}&nbsp;&nbsp;${selectedSection}`;
-
-    resultTitle.insertAdjacentElement(
-        "afterend",
-        resultInfo
-    );
-
-    document
-        .getElementById("score")
-        .textContent =
-        `${percentage}%`;
-
-    const list =
-        document.getElementById(
-            "result-list"
-        );
-
-    list.style.width = "fit-content";
-    list.style.margin = "0 auto";
-    list.innerHTML = "";
-
-    questionResults.forEach(
-        result => {
-            const hasSubResults =
-                result.subResults &&
-                result.subResults.length > 0;
-
-            const createCell = (
-                text,
-                width,
-                color
-            ) => {
-                const cell =
-                    document.createElement("span");
-
-                cell.textContent = text;
-                cell.style.display = "inline-block";
-                cell.style.width = width;
-                cell.style.color = color;
-
-                return cell;
-            };
-
-            if (hasSubResults) {
-                result.subResults.forEach(
-                    (subResult, subIndex) => {
-                        const row =
-                            document.createElement("div");
-
-                        row.className =
-                            "result-item";
-
-                        row.style.textAlign =
-                            "left";
-
-                        row.appendChild(
-                            createCell(
-                                subIndex === 0
-                                    ? `${result.questionNumber}．`
-                                    : "",
-                                "1.5em",
-                                "#222"
-                            )
-                        );
-
-                        row.appendChild(
-                            createCell(
-                                `(${subResult.number})`,
-                                "2em",
-                                "#222"
-                            )
-                        );
-
-                        row.appendChild(
-                            createCell(
-                                subResult.correct
-                                    ? "○"
-                                    : "×",
-                                "1em",
-                                subResult.correct
-                                    ? "#006600"
-                                    : "#cc0000"
-                            )
-                        );
-
-                        list.appendChild(row);
-                    }
-                );
-            } else {
-                const row =
-                    document.createElement("div");
-
-                row.className =
-                    "result-item";
-
-                row.style.textAlign =
-                    "left";
-
-                row.appendChild(
-                    createCell(
-                        `${result.questionNumber}．`,
-                        "1.5em",
-                        "#222"
-                    )
-                );
-
-                row.appendChild(
-                    createCell(
-                        "",
-                        "2em",
-                        "#222"
-                    )
-                );
-
-                row.appendChild(
-                    createCell(
-                        result.correct
-                            ? "○"
-                            : "×",
-                        "1em",
-                        result.correct
-                            ? "#006600"
-                            : "#cc0000"
-                    )
-                );
-
-                list.appendChild(row);
-            }
-        }
-    );
-
-    window.scrollTo(0, 0);
-}
-
-document.addEventListener(
-    "DOMContentLoaded",
-    () => {
-        document.addEventListener(
-            "click",
-            event => {
-                if (
-                    event.target.id !==
-                    "confirm-button"
-                ) {
-                    return;
-                }
-
-                confirmationMode = true;
-                currentQuestionIndex = 0;
-
-                document
-                    .getElementById("result-screen")
-                    .classList.add("hidden");
-
-                document
-                    .getElementById("quiz-screen")
-                    .classList.remove("hidden");
-
-                showQuestion();
-                createQuestionJumpButtons();
-
-                window.scrollTo(0, 0);
-            }
-        );
-
-        document
-            .getElementById("restart-button")
-            .addEventListener(
-                "click",
-                () => {
-                    document
-                        .getElementById("result-screen")
-                        .classList.add("hidden");
-
-                    document
-                        .getElementById("section-screen")
-                        .classList.add("hidden");
-
-                    document
-                        .getElementById("start-screen")
-                        .classList.remove("hidden");
-
-                    document
-                        .getElementById("question-jump-bar")
-                        .innerHTML = "";
-
-                    document
-                        .getElementById("question-number")
-                        .textContent = "";
-                }
-            );
-    }
-);
-
-function addMedia(
-    value,
-    container,
-    type
-) {
-    if (!value) {
-        return;
-    }
-
-    const values =
-        splitMediaValues(value);
-
-    values.forEach(
-        path => {
-            if (!path) {
-                return;
-            }
-
-            const lower =
-                path.toLowerCase();
-
-            if (
-                lower.endsWith(".mp3") ||
-                lower.endsWith(".wav") ||
-                lower.endsWith(".ogg")
-            ) {
-                const audio =
-                    document.createElement("audio");
-
-                audio.controls = true;
-                audio.controlsList =
-                    "nodownload noplaybackrate";
-                audio.className =
-                    "audio-player";
-
-                audio.src =
-                    path.includes("/")
-                        ? (
-                            path.startsWith("audio/")
-                                ? path
-                                : `audio/${path.split("/").pop()}`
-                        )
-                        : `audio/${path}`;
-
-                container.appendChild(audio);
-
-                return;
-            }
-
-            if (
-                lower.endsWith(".png") ||
-                lower.endsWith(".jpg") ||
-                lower.endsWith(".jpeg") ||
-                lower.endsWith(".gif") ||
-                lower.endsWith(".webp")
-            ) {
-                const image =
-                    document.createElement("img");
-
-                image.src =
-                    path.includes("/")
-                        ? path
-                        : `image/${path}`;
-
-                image.className =
-                    type === "choice"
-                        ? "choice-image"
-                        : "question-image";
-
-                container.appendChild(image);
-            }
-        }
-    );
-}
-
-function splitMediaValues(value) {
-    if (!value) {
-        return [];
-    }
-
-    return String(value)
-        .split(/\r?\n/)
-        .map(value => value.trim())
-        .filter(Boolean);
-}
-
-function formatText(text) {
-    if (!text) {
-        return "";
-    }
-
-    return String(text)
-        .replace(/\r?\n/g, "<br>")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&quot;/g, '"')
-        .replace(/&#39;/g, "'")
-        .replace(
-            /([\u3400-\u9fff々]+)【([^【】]+)】/g,
-            "<ruby>$1<rt>$2</rt></ruby>"
-        )
-        .replace(
-            /〈([^〉]+)〉/g,
-            "<u>$1</u>"
-        );
+    return sectionQuestions;
 }
 
 function shuffleArray(array) {
@@ -2716,185 +557,2738 @@ function shuffleArray(array) {
                 Math.random() * (i + 1)
             );
 
-        [
-            array[i],
-            array[j]
-        ] = [
-            array[j],
-            array[i]
-        ];
+        [array[i], array[j]] =
+            [array[j], array[i]];
     }
 
     return array;
 }
 
-function createDogAnimation() {
-const container =
-    document.getElementById("dog-animation");
-
-if (!container) {
-    return;
-}
-
-container.innerHTML = "";
-
-    const dog =
-        document.createElement("img");
-
-    const baseDogSize = 125;
-
-    const scores =
-        getBestScores();
-
-    const bestScores =
-        Object.values(scores)
-            .map(score => Number(score) || 0)
-            .sort((a, b) => b - a)
-            .slice(0, 40);
-
-    const totalScore =
-        bestScores.reduce(
-            (sum, score) => sum + score,
-            0
-        );
-
-    const dogSize =
-        baseDogSize *
-        (1 + totalScore / 3000);
-
-    const isFatDog =
-        totalScore > 3000;
-
-  const dogPrefix =
-    totalScore >= 3600
-        ? "image/dog3_"
-        : isFatDog
-            ? "image/dog2_"
-            : "image/dog_";
-
-    dog.src =
-        `${dogPrefix}1.png`;
-
-    dog.style.position = "absolute";
-    dog.style.width = `${dogSize}px`;
-    dog.style.height = `${dogSize}px`;
-    dog.style.objectFit = "contain";
-    dog.style.left = "0px";
-    dog.style.bottom = "0px";
-    dog.style.transformOrigin = "center center";
-
-container.appendChild(dog);
-
-if (totalScore < 300) {
-    dog.src = `${dogPrefix}4.png`;
-    dog.style.left = "auto";
-    dog.style.right = "0px";
-    return;
-}
-
-const walkingFrames = [
-        `${dogPrefix}1.png`,
-        `${dogPrefix}2.png`,
-        `${dogPrefix}3.png`
-    ];
-
-    let frameIndex = 0;
-    let direction = 1;
-    let position = 0;
-    let lastTime = performance.now();
-    let frameTime = 0;
-    let stateTime = 0;
-    let sitting = false;
-
-    let walkDuration =
-        2000 + Math.random() * 3000;
-
-    let sitDuration =
-        2000 + Math.random() * 3000;
-
-    function animate(time) {
-        const delta =
-            time - lastTime;
-
-        lastTime = time;
-        stateTime += delta;
-
-        if (sitting) {
-            if (stateTime >= sitDuration) {
-                sitting = false;
-                stateTime = 0;
-
-                walkDuration =
-                    2000 + Math.random() * 3000;
-
-                dog.src =
-                    walkingFrames[frameIndex];
-            }
-        } else {
-            position +=
-                direction * delta * 0.06;
-
-            const maxPosition =
-                container.clientWidth - dogSize;
-
-            if (position >= maxPosition) {
-                position = maxPosition;
-                direction = -1;
-            }
-
-            if (position <= 0) {
-                position = 0;
-                direction = 1;
-            }
-
-            if (
-                stateTime >= walkDuration &&
-                position > 20 &&
-                position < maxPosition - 20
-            ) {
-                sitting = true;
-                stateTime = 0;
-
-                sitDuration =
-                    2000 + Math.random() * 3000;
-
-                dog.src =
-                    `${dogPrefix}4.png`;
-            }
-
-            frameTime += delta;
-
-            if (frameTime >= 180) {
-                frameTime = 0;
-
-                frameIndex =
-                    (frameIndex + 1) %
-                    walkingFrames.length;
-
-                dog.src =
-                    walkingFrames[frameIndex];
-            }
-        }
-
-        dog.style.left =
-            position + "px";
-
-        dog.style.transform =
-            direction === 1
-                ? "scaleX(-1)"
-                : "scaleX(1)";
-
-        if (sitting) {
-            dog.src =
-                `${dogPrefix}4.png`;
-        }
-
-        requestAnimationFrame(animate);
+function prepareRandomChoices(question) {
+    if (
+        !Array.isArray(question.choices) ||
+        question.choices.length === 0
+    ) {
+        return;
     }
 
-    requestAnimationFrame(animate);
+    const createOrder = () => {
+        const order =
+            question.choices.map(
+                (_, index) => index
+            );
+
+        shuffleArray(order);
+
+        return order;
+    };
+
+    if (
+        question.section === "Section3" ||
+        question.section === "Section4"
+    ) {
+        let subQuestionCount = 1;
+
+        question.choices.forEach(choice => {
+            const textLines =
+                splitLines(choice.text || "");
+
+            const imageLines =
+                splitLines(choice.image || "");
+
+            subQuestionCount =
+                Math.max(
+                    subQuestionCount,
+                    textLines.length,
+                    imageLines.length
+                );
+        });
+
+        question._subChoiceOrders = [];
+
+        for (
+            let subIndex = 0;
+            subIndex < subQuestionCount;
+            subIndex++
+        ) {
+            question._subChoiceOrders[subIndex] =
+                createOrder();
+        }
+
+        return;
+    }
+
+    question._choiceOrder = createOrder();
 }
 
-createDogAnimation();
+function createQuestionButtons() {
+    questionButtons.innerHTML = "";
+
+    currentQuestions.forEach(
+        (question, index) => {
+            const button =
+                document.createElement("button");
+
+            button.type = "button";
+            button.className = "question-number";
+            button.textContent = index + 1;
+
+            button.addEventListener(
+                "click",
+                () => {
+                    currentQuestionIndex = index;
+                    showQuestion(index);
+                }
+            );
+
+            questionButtons.appendChild(button);
+        }
+    );
+}
+
+function showQuestion(index) {
+    if (
+        index < 0 ||
+        index >= currentQuestions.length
+    ) {
+        return;
+    }
+
+    document
+        .querySelectorAll(".section3-audio-container")
+        .forEach(container => {
+            if (container._stopSection3Audio) {
+                container._stopSection3Audio();
+            }
+        });
+
+    const question =
+        currentQuestions[index];
+
+    const questionId =
+        document.getElementById("question-id");
+
+    if (questionId) {
+        questionId.textContent = question.id;
+    }
+
+    questionNumberElement.textContent =
+        "Question: " + (index + 1);
+
+    sectionNameElement.textContent =
+        "Section: " + getSectionName(question);
+
+    renderText(
+        englishQuestionTextElement,
+        question.englishQuestion || ""
+    );
+
+    questionTextElement.innerHTML = "";
+    questionImageArea.innerHTML = "";
+    answerList.innerHTML = "";
+
+    if (question.section === "Section4") {
+        showSection4Question(question);
+    } else {
+        showNormalQuestion(question);
+
+        showAnswers(
+            question.choices || [],
+            getSavedAnswer(question),
+            question.section
+        );
+    }
+
+    updateQuestionButtons();
+    updateNavigationButtons();
+    updateSectionNavigation();
+
+    if (reviewMode) {
+        const questionArea =
+            document.querySelector(".question-area");
+
+        if (questionArea) {
+            questionArea.scrollTop = 0;
+        }
+    }
+}
+
+function resetQuestionMediaClasses() {
+    questionTextElement.classList.remove(
+        "section4-question-text",
+        "section3-question-text",
+        "question-with-image"
+    );
+
+    questionImageArea.classList.remove(
+        "section4-image-area",
+        "section3-media-area",
+        "no-media"
+    );
+
+    questionImageArea.style.height = "";
+    questionImageArea.style.minHeight = "";
+    questionImageArea.style.padding = "";
+    questionImageArea.style.display = "";
+}
+
+function showNormalQuestion(question) {
+    resetQuestionMediaClasses();
+
+    if (question.section === "Section3") {
+        questionTextElement.classList.add(
+            "section3-question-text"
+        );
+
+        showSection3Media(
+            question.questionImage || "",
+            question.audio || ""
+        );
+
+        questionTextElement.innerHTML = "";
+        questionTextElement.style.display = "none";
+
+        return;
+    }
+
+    if (
+        question.questionImage &&
+        isImageFileName(
+            String(question.questionImage).trim()
+        )
+    ) {
+        questionTextElement.innerHTML = "";
+        questionTextElement.style.display = "none";
+    } else {
+        questionTextElement.style.display = "";
+
+        renderText(
+            questionTextElement,
+            question.question || ""
+        );
+    }
+
+    showQuestionMedia(
+        question.questionImage,
+        question.audio,
+        question.section
+    );
+}
+
+function createAudioElement(fileName) {
+    const audio =
+        document.createElement("audio");
+
+    audio.controls = true;
+    audio.controlsList =
+        "nodownload noplaybackrate";
+    audio.preload = "metadata";
+
+    audio.src =
+        getAudioPath(
+            String(fileName)
+                .replace(/^audio\//i, "")
+        );
+
+    audio.className = "question-audio";
+
+    return audio;
+}
+
+
+function createSection3AudioElement(fileName) {
+    const audioKey =
+        String(fileName)
+            .replace(/^audio\//i, "")
+            .trim()
+            .toLowerCase();
+
+    const container =
+        document.createElement("div");
+
+    container.className =
+        "section3-audio-container";
+
+    container.style.display = "flex";
+    container.style.alignItems = "center";
+    container.style.gap = "8px";
+    container.style.width = "320px";
+    container.style.maxWidth = "100%";
+    container.style.boxSizing = "border-box";
+    container.style.padding = "5px 8px";
+    container.style.border = "1px solid #aaa";
+    container.style.borderRadius = "6px";
+    container.style.backgroundColor = "#f5f5f5";
+
+    const audio =
+        document.createElement("audio");
+
+    audio.controls = false;
+    audio.preload = "metadata";
+    audio.src = getAudioPath(audioKey);
+    audio.className = "question-audio";
+
+    const button =
+        document.createElement("button");
+
+    button.type = "button";
+    button.textContent = "▶";
+    button.setAttribute("aria-label", "音声を再生");
+    button.style.flexShrink = "0";
+    button.style.width = "48px";
+    button.style.height = "40px";
+    button.style.fontSize = "26px";
+    button.style.border = "none";
+    button.style.borderRadius = "4px";
+    button.style.backgroundColor = "transparent";
+    button.style.color = "#222";
+    button.style.cursor = "pointer";
+    button.style.padding = "0";
+
+    let playCount =
+        section3AudioPlayCounts[audioKey] || 0;
+
+    const remainingDisplay =
+        document.createElement("span");
+
+    remainingDisplay.style.fontSize = "10px";
+    remainingDisplay.style.color = "#777";
+    remainingDisplay.style.whiteSpace = "nowrap";
+    remainingDisplay.textContent =
+        "あと" + (2 - playCount) + "かい";
+
+    const progressArea =
+        document.createElement("div");
+
+    progressArea.style.flex = "1";
+    progressArea.style.minWidth = "25px";
+    progressArea.style.display = "flex";
+    progressArea.style.flexDirection = "column";
+    progressArea.style.gap = "3px";
+
+    const timeDisplay =
+        document.createElement("span");
+
+    timeDisplay.style.fontSize = "12px";
+    timeDisplay.style.color = "#555";
+    timeDisplay.style.whiteSpace = "nowrap";
+    timeDisplay.style.fontVariantNumeric = "tabular-nums";
+    timeDisplay.textContent = "0:00 / 0:00";
+
+    const progress =
+        document.createElement("div");
+
+    progress.style.height = "5px";
+    progress.style.backgroundColor = "#ccc";
+    progress.style.borderRadius = "5px";
+    progress.style.overflow = "hidden";
+    progress.style.pointerEvents = "none";
+
+    const progressFill =
+        document.createElement("div");
+
+    progressFill.style.width = "0%";
+    progressFill.style.height = "100%";
+    progressFill.style.backgroundColor = "#555";
+    progressFill.style.pointerEvents = "none";
+
+    progress.appendChild(progressFill);
+
+    progressArea.appendChild(remainingDisplay);
+    progressArea.appendChild(timeDisplay);
+    progressArea.appendChild(progress);
+
+    let playbackStarted = false;
+    let playbackFinished = false;
+
+    button.disabled = playCount >= 2;
+
+    function formatTime(seconds) {
+        if (!Number.isFinite(seconds)) {
+            return "0:00";
+        }
+
+        const minutes = Math.floor(seconds / 60);
+        const remainingSeconds =
+            Math.floor(seconds % 60);
+
+        return minutes + ":" +
+            String(remainingSeconds).padStart(2, "0");
+    }
+
+    function updateDisplay() {
+        timeDisplay.textContent =
+            formatTime(audio.currentTime) +
+            " / " +
+            formatTime(audio.duration);
+
+        if (
+            Number.isFinite(audio.duration) &&
+            audio.duration > 0
+        ) {
+            progressFill.style.width =
+                (audio.currentTime / audio.duration * 100) +
+                "%";
+        }
+    }
+
+    function finishPlayback() {
+        if (!playbackStarted || playbackFinished) {
+            return;
+        }
+
+        playbackFinished = true;
+        playbackStarted = false;
+
+        audio.pause();
+
+        button.textContent = "▶";
+        button.setAttribute("aria-label", "音声を再生");
+        button.disabled = playCount >= 2;
+
+        updateDisplay();
+    }
+
+    audio.addEventListener("loadedmetadata", updateDisplay);
+    audio.addEventListener("timeupdate", updateDisplay);
+
+    audio.addEventListener("ended", () => {
+        finishPlayback();
+        progressFill.style.width = "100%";
+    });
+
+    // 一時停止操作が発生しても再生を中断させない
+    audio.addEventListener("pause", () => {
+        if (
+            playbackStarted &&
+            !playbackFinished &&
+            !audio.ended
+        ) {
+            audio.play().catch(error => {
+                console.error(
+                    "音声を再生できませんでした。",
+                    error
+                );
+            });
+        }
+    });
+
+    button.addEventListener("click", () => {
+        if (
+            playbackStarted ||
+            playCount >= 2
+        ) {
+            return;
+        }
+
+        playbackFinished = false;
+
+        playCount++;
+        section3AudioPlayCounts[audioKey] = playCount;
+
+        remainingDisplay.textContent =
+            "あと" + (2 - playCount) + "かい";
+
+        playbackStarted = true;
+        button.disabled = true;
+        button.textContent = "▶";
+        audio.currentTime = 0;
+
+        audio.play().catch(error => {
+            if (!playbackFinished) {
+                playbackStarted = false;
+                playbackFinished = true;
+
+                button.disabled = true;
+
+                console.error(
+                    "音声を再生できませんでした。",
+                    error
+                );
+            }
+        });
+    });
+
+    // 問題を離れた時点で再生を終了する
+    container._stopSection3Audio = () => {
+        finishPlayback();
+    };
+
+    container.appendChild(button);
+    container.appendChild(progressArea);
+
+    // audio要素は再生機能に使用するが、操作UIは表示しない
+    container.appendChild(audio);
+
+    return container;
+}
+
+function createImageElement(fileName, className = "question-image") {
+    const img =
+        document.createElement("img");
+
+    img.src =
+        getImagePath(
+            String(fileName)
+                .replace(/^image\//i, "")
+        );
+
+    img.alt = "Question image";
+    img.className = className;
+
+    return img;
+}
+
+function showSection3Media(questionText, audioPath) {
+    questionImageArea.innerHTML = "";
+
+    questionImageArea.classList.remove("no-media");
+    questionImageArea.classList.add(
+        "section3-media-area"
+    );
+
+    const lines = splitLines(questionText);
+
+    let audioFile = "";
+    let imageFile = "";
+
+    lines.forEach(line => {
+        const value = String(line).trim();
+
+        if (
+            value.toLowerCase().endsWith(".mp3")
+        ) {
+            audioFile = value;
+        } else if (
+            isImageFileName(value)
+        ) {
+            imageFile = value;
+        }
+    });
+
+    if (
+        audioFile === "" &&
+        audioPath &&
+        String(audioPath).trim() !== ""
+    ) {
+        audioFile =
+            String(audioPath).trim();
+    }
+
+if (audioFile !== "") {
+    questionImageArea.appendChild(
+        createSection3AudioElement(audioFile)
+    );
+}
+
+    if (imageFile !== "") {
+        questionImageArea.appendChild(
+            createImageElement(imageFile)
+        );
+    }
+}
+
+function showQuestionMedia(
+    imagePath,
+    audioPath,
+    section
+) {
+    questionImageArea.innerHTML = "";
+    questionImageArea.classList.remove("no-media");
+
+    if (section === "Section3") {
+        const mediaLines =
+            splitLines(imagePath);
+
+        mediaLines.forEach(line => {
+            const fileName =
+                String(line)
+                    .trim()
+                    .replace(/^image\//i, "")
+                    .replace(/^audio\//i, "");
+
+        if (
+    fileName.toLowerCase().endsWith(".mp3")
+) {
+    questionImageArea.appendChild(
+        createSection3AudioElement(fileName)
+    );
+
+    return;
+}
+
+            if (isImageFileName(fileName)) {
+                questionImageArea.appendChild(
+                    createImageElement(fileName)
+                );
+            }
+        });
+
+        return;
+    }
+
+    if (
+        audioPath &&
+        String(audioPath).trim() !== ""
+    ) {
+        questionImageArea.appendChild(
+            createAudioElement(audioPath)
+        );
+    }
+
+    if (
+        imagePath &&
+        String(imagePath).trim() !== ""
+    ) {
+        const value =
+            String(imagePath).trim();
+
+        if (isImageFileName(value)) {
+            questionImageArea.appendChild(
+                createImageElement(value)
+            );
+        }
+    }
+
+    if (
+        getSectionNumber(section) === 1 ||
+        getSectionNumber(section) === 2
+    ) {
+        questionImageArea.classList.toggle(
+            "no-media",
+            questionImageArea.children.length === 0
+        );
+    }
+}
+
+function showSection4Question(question) {
+    questionTextElement.style.display = "none";
+
+    questionImageArea.classList.add(
+        "section4-image-area"
+    );
+
+    questionTextElement.classList.add(
+        "section4-question-text"
+    );
+
+    questionTextElement.classList.remove(
+        "question-with-image"
+    );
+
+    setVerticalAnswerList(answerList);
+
+    let questionImage =
+        String(
+            question.questionImage || ""
+        ).trim();
+
+    const questionText =
+        String(
+            question.question || ""
+        ).trim();
+
+    const questionLines =
+        splitLines(question.question || "");
+
+    const subQuestions = [];
+
+    questionLines.forEach(line => {
+        const trimmedLine =
+            String(line).trim();
+
+        if (
+            questionImage === "" &&
+            isImageFileName(trimmedLine)
+        ) {
+            questionImage = trimmedLine;
+            return;
+        }
+
+        if (isImageFileName(trimmedLine)) {
+            return;
+        }
+
+        if (trimmedLine !== "") {
+            subQuestions.push(line);
+        }
+    });
+
+    if (
+        questionImage !== "" &&
+        isImageFileName(questionImage)
+    ) {
+        const img =
+            createImageElement(
+                questionImage,
+                "section4-question-image"
+            );
+
+        img.addEventListener(
+            "error",
+            () => {
+                console.error(
+                    "Section4問題画像を読み込めません：",
+                    img.src
+                );
+            }
+        );
+
+        questionImageArea.appendChild(img);
+    }
+
+    const choices =
+        getValidChoices(question.choices || []);
+
+    const savedAnswers =
+        getSavedAnswer(question);
+
+    const hasSubQuestion =
+        subQuestions.some(
+            line =>
+                /[（(]\s*[0-9０-９]+\s*[）)]/.test(line)
+        );
+
+    if (!hasSubQuestion) {
+        showSection4SingleQuestion(
+            questionText,
+            choices,
+            savedAnswers
+        );
+
+        return;
+    }
+
+    subQuestions.forEach(
+        (subQuestionText, subIndex) => {
+            showSection4SubQuestion(
+                subQuestionText,
+                choices,
+                savedAnswers,
+                subIndex
+            );
+        }
+    );
+}
+
+function showSection4SingleQuestion(
+    questionText,
+    choices,
+    savedAnswers
+) {
+    const subQuestionElement =
+        document.createElement("div");
+
+    subQuestionElement.className =
+        "section4-sub-question";
+
+    renderText(
+        subQuestionElement,
+        questionText
+    );
+
+    setFullWidthBlock(
+        subQuestionElement
+    );
+
+    answerList.appendChild(
+        subQuestionElement
+    );
+
+    const subAnswerList =
+        document.createElement("div");
+
+    subAnswerList.className =
+        "section4-sub-answer-list";
+
+    setVerticalAnswerList(subAnswerList);
+    setFullWidthBlock(subAnswerList);
+
+    let displayOrder =
+        choices.map(
+            (_, index) => index
+        );
+
+    const currentQuestion =
+        currentQuestions[currentQuestionIndex];
+
+    if (
+        currentQuestion &&
+        Array.isArray(
+            currentQuestion._subChoiceOrders
+        ) &&
+        Array.isArray(
+            currentQuestion._subChoiceOrders[0]
+        )
+    ) {
+        displayOrder =
+            currentQuestion._subChoiceOrders[0];
+    }
+
+    const savedAnswer =
+        Array.isArray(savedAnswers)
+            ? savedAnswers[0]
+            : savedAnswers;
+
+    displayOrder.forEach(originalIndex => {
+        const choice = choices[originalIndex];
+
+        if (!choice) {
+            return;
+        }
+
+        const button =
+            createAnswerButton(
+                choice,
+                originalIndex,
+                savedAnswer,
+                "Section4"
+            );
+
+        subAnswerList.appendChild(button);
+    });
+
+    if (subAnswerList.children.length > 0) {
+        answerList.appendChild(subAnswerList);
+    }
+}
+
+function showSection4SubQuestion(
+    subQuestionText,
+    choices,
+    savedAnswers,
+    subIndex
+) {
+    const subQuestionElement =
+        document.createElement("div");
+
+    subQuestionElement.className =
+        "section4-sub-question";
+
+    renderText(
+        subQuestionElement,
+        subQuestionText
+    );
+
+    setFullWidthBlock(subQuestionElement);
+
+    answerList.appendChild(
+        subQuestionElement
+    );
+
+    const subAnswerList =
+        document.createElement("div");
+
+    subAnswerList.className =
+        "section4-sub-answer-list";
+
+    setFullWidthBlock(subAnswerList);
+
+    const subQuestionImageChoices =
+        areSubChoicesImages(
+            choices,
+            subIndex
+        );
+
+    subAnswerList.style.setProperty(
+        "display",
+        "flex",
+        "important"
+    );
+
+    subAnswerList.style.setProperty(
+        "flex-direction",
+        subQuestionImageChoices
+            ? "row"
+            : "column",
+        "important"
+    );
+
+    subAnswerList.style.setProperty(
+        "flex-wrap",
+        "nowrap",
+        "important"
+    );
+
+    const subChoices =
+        choices
+            .map((choice, originalIndex) => ({
+                choice:
+                    getSubChoice(
+                        choice,
+                        subIndex
+                    ),
+                index: originalIndex
+            }))
+            .filter(
+                item =>
+                    item.choice.text !== "" ||
+                    item.choice.image !== ""
+            );
+
+    let displayOrder =
+        subChoices.map(
+            item => item.index
+        );
+
+    const currentQuestion =
+        currentQuestions[currentQuestionIndex];
+
+    if (
+        currentQuestion &&
+        Array.isArray(
+            currentQuestion._subChoiceOrders
+        ) &&
+        Array.isArray(
+            currentQuestion._subChoiceOrders[subIndex]
+        )
+    ) {
+        displayOrder =
+            currentQuestion._subChoiceOrders[subIndex];
+    }
+
+    const savedSubAnswer =
+        Array.isArray(savedAnswers)
+            ? savedAnswers[subIndex]
+            : null;
+
+    displayOrder.forEach(originalIndex => {
+        const item =
+            subChoices.find(
+                subItem =>
+                    subItem.index === originalIndex
+            );
+
+        if (!item) {
+            return;
+        }
+
+        const button =
+            createAnswerButton(
+                item.choice,
+                item.index,
+                savedSubAnswer,
+                "Section4",
+                subIndex
+            );
+
+        subAnswerList.appendChild(button);
+    });
+
+    if (subAnswerList.children.length > 0) {
+        answerList.appendChild(subAnswerList);
+    }
+}
+
+function getSubChoice(choice, subIndex) {
+    const textLines =
+        splitLines(choice.text || "");
+
+    const imageLines =
+        splitLines(choice.image || "");
+
+    let text =
+        (textLines[subIndex] || "").trim();
+
+    let image =
+        (imageLines[subIndex] || "").trim();
+
+    if (
+        image !== "" &&
+        !isImageFileName(image)
+    ) {
+        text =
+            image.replace(
+                /^image\//i,
+                ""
+            );
+
+        image = "";
+    }
+
+    return {
+        text,
+        image
+    };
+}
+
+function getSectionName(question) {
+    switch (question.section) {
+        case "Section1":
+            return "Script and Vocabulary";
+
+        case "Section2":
+            return "Conversation and Expression";
+
+        case "Section3":
+            return "Listening";
+
+        case "Section4":
+            return "Reading";
+
+        default:
+            return question.section || "-";
+    }
+}
+
+function getValidChoices(choices) {
+    return choices.filter(choice => {
+        const text =
+            String(choice.text || "").trim();
+
+        const image =
+            String(choice.image || "").trim();
+
+        return text !== "" || image !== "";
+    });
+}
+
+function setVerticalAnswerList(element) {
+    element.style.setProperty(
+        "display",
+        "flex",
+        "important"
+    );
+
+    element.style.setProperty(
+        "flex-direction",
+        "column",
+        "important"
+    );
+
+    element.style.setProperty(
+        "flex-wrap",
+        "nowrap",
+        "important"
+    );
+}
+
+function setFullWidthBlock(element) {
+    element.style.setProperty(
+        "width",
+        "100%",
+        "important"
+    );
+}
+
+function showAnswers(
+    choices,
+    savedAnswer,
+    section
+) {
+    answerList.innerHTML = "";
+    answerList.className = "answer-list";
+
+    const validChoices =
+        getValidChoices(choices);
+
+    if (section === "Section3") {
+        const hasSubQuestions =
+            validChoices.some(choice => {
+                const text =
+                    String(choice.text || "");
+
+                const image =
+                    String(choice.image || "");
+
+                return (
+                    text.includes("\n") ||
+                    text.includes("<br") ||
+                    image.includes("\n") ||
+                    image.includes("<br")
+                );
+            });
+
+        if (hasSubQuestions) {
+            showSection3SubQuestions(
+                validChoices,
+                savedAnswer
+            );
+
+            return;
+        }
+    }
+
+    const imageChoices =
+        validChoices.length > 0 &&
+        validChoices.every(
+            choice => isChoiceImage(choice)
+        );
+
+    if (
+        section === "Section3" &&
+        imageChoices
+    ) {
+        answerList.classList.add(
+            "image-answer-list"
+        );
+
+        setHorizontalAnswerList(answerList);
+
+    } else if (
+        section === "Section3" ||
+        section === "Section4"
+    ) {
+        setVerticalAnswerList(answerList);
+
+    } else if (imageChoices) {
+        answerList.classList.add(
+            "image-answer-list"
+        );
+    }
+
+    let displayOrder =
+        choices.map(
+            (_, index) => index
+        );
+
+    const currentQuestion =
+        currentQuestions[currentQuestionIndex];
+
+    if (
+        currentQuestion &&
+        Array.isArray(
+            currentQuestion._choiceOrder
+        )
+    ) {
+        displayOrder =
+            currentQuestion._choiceOrder;
+    }
+
+    displayOrder.forEach(originalIndex => {
+        const choice =
+            choices[originalIndex];
+
+        if (!choice) {
+            return;
+        }
+
+        const text =
+            String(choice.text || "").trim();
+
+        const image =
+            String(choice.image || "").trim();
+
+        if (
+            text === "" &&
+            image === ""
+        ) {
+            return;
+        }
+
+        answerList.appendChild(
+            createAnswerButton(
+                choice,
+                originalIndex,
+                savedAnswer,
+                section
+            )
+        );
+    });
+}
+
+function setHorizontalAnswerList(element) {
+    element.style.setProperty(
+        "display",
+        "flex",
+        "important"
+    );
+
+    element.style.setProperty(
+        "flex-direction",
+        "row",
+        "important"
+    );
+
+    element.style.setProperty(
+        "flex-wrap",
+        "nowrap",
+        "important"
+    );
+}
+
+function isChoiceImage(choice) {
+    const image =
+        String(choice.image || "").trim();
+
+    const text =
+        String(choice.text || "").trim();
+
+    if (image !== "") {
+        return isImageFileName(image);
+    }
+
+    return isImageFileName(text);
+}
+
+function showSection3SubQuestions(
+    choices,
+    savedAnswer
+) {
+    answerList.classList.add(
+        "sub-question-container"
+    );
+
+    setVerticalAnswerList(answerList);
+
+    let count = 1;
+
+    choices.forEach(choice => {
+        const textLines =
+            splitLines(choice.text || "");
+
+        const imageLines =
+            splitLines(choice.image || "");
+
+        count =
+            Math.max(
+                count,
+                textLines.length,
+                imageLines.length
+            );
+    });
+
+    for (
+        let subIndex = 0;
+        subIndex < count;
+        subIndex++
+    ) {
+        const title =
+            document.createElement("div");
+
+        title.className =
+            "sub-question-title";
+
+        title.textContent =
+            "（" + (subIndex + 1) + "）";
+
+        answerList.appendChild(title);
+
+        const subAnswerList =
+            document.createElement("div");
+
+        subAnswerList.className =
+            "sub-answer-list";
+
+        const subQuestionImageChoices =
+            areSubChoicesImages(
+                choices,
+                subIndex
+            );
+
+        subAnswerList.style.setProperty(
+            "display",
+            "flex",
+            "important"
+        );
+
+        subAnswerList.style.setProperty(
+            "flex-direction",
+            subQuestionImageChoices
+                ? "row"
+                : "column",
+            "important"
+        );
+
+        subAnswerList.style.setProperty(
+            "flex-wrap",
+            "nowrap",
+            "important"
+        );
+
+        if (!subQuestionImageChoices) {
+            setFullWidthBlock(subAnswerList);
+        }
+
+        const savedSubAnswer =
+            Array.isArray(savedAnswer)
+                ? savedAnswer[subIndex]
+                : null;
+
+        let displayOrder =
+            choices.map(
+                (_, index) => index
+            );
+
+        const currentQuestion =
+            currentQuestions[currentQuestionIndex];
+
+        if (
+            currentQuestion &&
+            Array.isArray(
+                currentQuestion._subChoiceOrders
+            ) &&
+            Array.isArray(
+                currentQuestion._subChoiceOrders[subIndex]
+            )
+        ) {
+            displayOrder =
+                currentQuestion._subChoiceOrders[subIndex];
+        }
+
+        displayOrder.forEach(originalIndex => {
+            const choice =
+                choices[originalIndex];
+
+            if (!choice) {
+                return;
+            }
+
+            const textLines =
+                splitLines(choice.text || "");
+
+            const imageLines =
+                splitLines(choice.image || "");
+
+            const text =
+                (textLines[subIndex] || "").trim();
+
+            const image =
+                (imageLines[subIndex] || "").trim();
+
+            if (
+                text === "" &&
+                image === ""
+            ) {
+                return;
+            }
+
+            const subChoice = {
+                text,
+                image
+            };
+
+            const button =
+                createAnswerButton(
+                    subChoice,
+                    originalIndex,
+                    savedSubAnswer,
+                    "Section3",
+                    subIndex
+                );
+
+            subAnswerList.appendChild(button);
+        });
+
+        if (!subQuestionImageChoices) {
+            subAnswerList
+                .querySelectorAll(".answer-button")
+                .forEach(button => {
+                    button.style.setProperty(
+                        "width",
+                        "100%",
+                        "important"
+                    );
+
+                    button.style.setProperty(
+                        "flex",
+                        "none",
+                        "important"
+                    );
+                });
+        }
+
+        if (
+            subAnswerList.children.length > 0 &&
+            Array.from(
+                subAnswerList.children
+            ).every(
+                button =>
+                    button.classList.contains(
+                        "answer-with-image"
+                    )
+            )
+        ) {
+            subAnswerList.classList.add(
+                "image-answer-list"
+            );
+        }
+
+        if (subAnswerList.children.length > 0) {
+            answerList.appendChild(
+                subAnswerList
+            );
+        }
+    }
+}
+
+function areSubChoicesImages(
+    choices,
+    subIndex
+) {
+    return (
+        choices.length > 0 &&
+        choices.every(choice => {
+            const subChoice =
+                getSubChoice(
+                    choice,
+                    subIndex
+                );
+
+            return (
+                (
+                    subChoice.image !== "" &&
+                    isImageFileName(
+                        subChoice.image
+                    )
+                ) ||
+                (
+                    subChoice.image === "" &&
+                    isImageFileName(
+                        subChoice.text
+                    )
+                )
+            );
+        })
+    );
+}
+
+function createAnswerButton(
+    choice,
+    index,
+    savedAnswer,
+    section,
+    subIndex = null
+) {
+    const button =
+        document.createElement("button");
+
+    button.type = "button";
+    button.className = "answer-button";
+
+    const text =
+        String(choice.text || "").trim();
+
+    const image =
+        String(choice.image || "").trim();
+
+    if (
+        image !== "" &&
+        isImageFileName(image)
+    ) {
+        const img =
+            createImageElement(
+                image,
+                "answer-image"
+            );
+
+        button.classList.add(
+            "answer-with-image"
+        );
+
+        button.appendChild(img);
+
+    } else if (isImageFileName(text)) {
+        const img =
+            createImageElement(
+                text,
+                "answer-image"
+            );
+
+        button.classList.add(
+            "answer-with-image"
+        );
+
+        button.appendChild(img);
+
+    } else {
+        button.appendChild(
+            createTextElement(
+                text,
+                "answer-text"
+            )
+        );
+
+        button.style.setProperty(
+            "text-align",
+            "left",
+            "important"
+        );
+
+        button.querySelector(".answer-text").style.setProperty(
+            "text-align",
+            "left",
+            "important"
+        );
+
+        if (section === "Section4") {
+            setSection4AnswerStyle(button);
+        }
+    }
+
+    if (savedAnswer === index) {
+        button.classList.add("selected");
+    }
+
+    button.addEventListener(
+        "click",
+        () => {
+            if (reviewMode) {
+                return;
+            }
+
+            const question =
+                currentQuestions[currentQuestionIndex];
+
+            saveAnswer(
+                question,
+                index,
+                subIndex
+            );
+
+            const parent =
+                button.parentElement;
+
+            if (parent) {
+                parent
+                    .querySelectorAll(
+                        ".answer-button"
+                    )
+                    .forEach(
+                        answerButton => {
+                            answerButton.classList.remove(
+                                "selected"
+                            );
+                        }
+                    );
+            }
+
+            button.classList.add("selected");
+
+            updateQuestionButtons();
+        }
+    );
+
+    return button;
+}
+
+function setSection4AnswerStyle(button) {
+    button.style.setProperty(
+        "width",
+        "100%",
+        "important"
+    );
+
+    button.style.setProperty(
+        "min-height",
+        "56px",
+        "important"
+    );
+
+    button.style.setProperty(
+        "height",
+        "auto",
+        "important"
+    );
+
+    button.style.setProperty(
+        "padding",
+        "12px 20px",
+        "important"
+    );
+
+    button.style.setProperty(
+        "white-space",
+        "normal",
+        "important"
+    );
+
+    button.style.setProperty(
+        "box-sizing",
+        "border-box",
+        "important"
+    );
+
+    button.style.setProperty(
+        "text-align",
+        "left",
+        "important"
+    );
+    const answerText =
+        button.querySelector(".answer-text");
+
+    if (answerText) {
+        answerText.style.setProperty(
+            "flex",
+            "1",
+            "important"
+        );
+    }
+}
+
+function saveAnswer(
+    question,
+    choiceIndex,
+    subIndex = null
+) {
+    const courseQuestions =
+        getCurrentCourseQuestions();
+
+    const globalIndex =
+        courseQuestions.findIndex(
+            q => q.id === question.id
+        );
+
+    if (globalIndex === -1) {
+        return;
+    }
+
+    if (subIndex !== null) {
+        if (
+            !Array.isArray(
+                userAnswers[globalIndex]
+            )
+        ) {
+            userAnswers[globalIndex] = [];
+        }
+
+        userAnswers[globalIndex][subIndex] =
+            choiceIndex;
+
+        return;
+    }
+
+    userAnswers[globalIndex] =
+        choiceIndex;
+}
+
+function getSavedAnswer(question) {
+    const courseQuestions =
+        getCurrentCourseQuestions();
+
+    const globalIndex =
+        courseQuestions.findIndex(
+            q => q.id === question.id
+        );
+
+    if (globalIndex === -1) {
+        return null;
+    }
+
+    return userAnswers[globalIndex];
+}
+
+function updateQuestionButtons() {
+    const buttons =
+        document.querySelectorAll(
+            "#question-buttons .question-number"
+        );
+
+    buttons.forEach(
+        (button, index) => {
+            button.classList.toggle(
+                "active",
+                index === currentQuestionIndex
+            );
+
+            const question =
+                currentQuestions[index];
+
+            const answer =
+                question
+                    ? getSavedAnswer(question)
+                    : null;
+
+            const answered =
+                Array.isArray(answer)
+                    ? answer.some(
+                        value =>
+                            value !== null &&
+                            value !== undefined
+                    )
+                    : answer !== null &&
+                      answer !== undefined;
+
+            button.classList.toggle(
+                "answered",
+                answered
+            );
+        }
+    );
+}
+
+function updateNavigationButtons() {
+    backButton.disabled =
+        currentQuestionIndex === 0;
+
+    nextButton.disabled =
+        currentSectionNumber === 4 &&
+        currentQuestionIndex === currentQuestions.length - 1;
+}
+
+function getNextSectionNumber() {
+    const currentPosition =
+        availableSections.indexOf(
+            currentSectionNumber
+        );
+
+    if (currentPosition === -1) {
+        return null;
+    }
+
+    if (
+        currentPosition <
+        availableSections.length - 1
+    ) {
+        return availableSections[
+            currentPosition + 1
+        ];
+    }
+
+    return null;
+}
+
+function moveToNextSection() {
+    const nextSection =
+        getNextSectionNumber();
+
+    if (nextSection === null) {
+        return false;
+    }
+
+    const nextQuestions =
+        testQuestionsBySection[nextSection];
+
+    if (
+        !Array.isArray(nextQuestions) ||
+        nextQuestions.length === 0
+    ) {
+        return false;
+    }
+
+    currentSectionNumber =
+        nextSection;
+
+    currentQuestions =
+        nextQuestions;
+
+    testQuestionsBySection[nextSection] =
+        [...currentQuestions];
+
+    testQuestionOrderBySection[nextSection] =
+        currentQuestions.map(
+            question => question.id
+        );
+
+    testQuestionIdsBySection[nextSection] =
+        currentQuestions.map(
+            question => question.id
+        );
+
+    currentQuestionIndex = 0;
+
+    createQuestionButtons();
+    updateSectionNavigation();
+    showQuestion(0);
+
+    return true;
+}
+
+function updateSectionNavigation() {
+    sectionNavigationButtons.forEach(
+        button => {
+            const sectionNumber =
+                Number(button.dataset.section);
+
+            button.classList.toggle(
+                "active",
+                sectionNumber ===
+                currentSectionNumber
+            );
+        }
+    );
+}
+
+function scrollToTop() {
+    window.scrollTo(0, 0);
+
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+}
+
+finishButton.addEventListener(
+    "click",
+    () => {
+        finishModal.classList.remove("hidden");
+    }
+);
+
+finishYesButton.addEventListener(
+    "click",
+    () => {
+        finishModal.classList.add("hidden");
+
+        const moved =
+            moveToNextSection();
+
+        if (!moved) {
+            showResultScreen();
+        }
+    }
+);
+
+finishNoButton.addEventListener(
+    "click",
+    () => {
+        finishModal.classList.add("hidden");
+    }
+);
+
+nextButton.addEventListener(
+    "click",
+    () => {
+        if (
+            currentQuestionIndex <
+            currentQuestions.length - 1
+        ) {
+            currentQuestionIndex++;
+
+            showQuestion(
+                currentQuestionIndex
+            );
+
+            scrollToTop();
+
+            return;
+        }
+
+        finishModal.classList.remove("hidden");
+    }
+);
+
+backButton.addEventListener(
+    "click",
+    () => {
+        if (currentQuestionIndex > 0) {
+            currentQuestionIndex--;
+
+            showQuestion(
+                currentQuestionIndex
+            );
+
+            scrollToTop();
+        }
+    }
+);
+
+sectionNavigationButtons.forEach(
+    button => {
+        button.addEventListener(
+            "click",
+            function () {
+                if (!reviewMode) {
+                    return;
+                }
+
+                const sectionNumber =
+                    Number(this.dataset.section);
+
+                const questions =
+                    testQuestionsBySection[
+                        sectionNumber
+                    ];
+
+                if (
+                    !Array.isArray(questions) ||
+                    questions.length === 0
+                ) {
+                    return;
+                }
+
+                currentSectionNumber =
+                    sectionNumber;
+
+                currentQuestions =
+                    testQuestionIdsBySection[
+                        sectionNumber
+                    ]
+                        .map(
+                            id =>
+                                allQuestions.find(
+                                    question =>
+                                        question.id === id
+                                )
+                        )
+                        .filter(Boolean);
+
+                currentQuestionIndex = 0;
+
+                createQuestionButtons();
+                updateSectionNavigation();
+                showQuestion(0);
+
+                scrollToTop();
+            }
+        );
+    }
+);
+
+function getSubQuestionCount(question) {
+    if (
+        question.section === "Section1" ||
+        question.section === "Section2"
+    ) {
+        return 1;
+    }
+
+    if (question.section === "Section3") {
+        let count = 1;
+
+        (question.choices || []).forEach(choice => {
+            const textLines =
+                splitLines(choice.text || "");
+
+            const imageLines =
+                splitLines(choice.image || "");
+
+            count = Math.max(
+                count,
+                textLines.length,
+                imageLines.length
+            );
+        });
+
+        return count;
+    }
+
+    if (question.section !== "Section4") {
+        return 1;
+    }
+
+    const questionLines =
+        splitLines(question.question || "");
+
+    const subQuestionLines =
+        questionLines.filter(
+            line =>
+                /[（(]\s*[0-9０-９]+\s*[）)]/.test(line)
+        );
+
+    return subQuestionLines.length > 0
+        ? subQuestionLines.length
+        : 1;
+}
+
+function hasSubQuestions(question) {
+    if (
+        question.section !== "Section3" &&
+        question.section !== "Section4"
+    ) {
+        return false;
+    }
+
+    const questionLines =
+        splitLines(question.question || "");
+
+    return questionLines.some(
+        line =>
+            /[（(]\s*[0-9０-９]+\s*[）)]/.test(line)
+    );
+}
+
+function getCorrectAnswerIndex(
+    question,
+    subIndex = null
+) {
+    if (!Array.isArray(question.choices)) {
+        return -1;
+    }
+
+    if (subIndex === null) {
+        for (
+            let i = 0;
+            i < question.choices.length;
+            i++
+        ) {
+            const choice =
+                question.choices[i];
+
+            if (
+                choice &&
+                choice.correct === true
+            ) {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    for (
+        let i = 0;
+        i < question.choices.length;
+        i++
+    ) {
+        const choice =
+            question.choices[i];
+
+        if (
+            !choice ||
+            choice.correct !== true
+        ) {
+            continue;
+        }
+
+        const textLines =
+            splitLines(choice.text || "");
+
+        const imageLines =
+            splitLines(choice.image || "");
+
+        const text =
+            (textLines[subIndex] || "").trim();
+
+        const image =
+            (imageLines[subIndex] || "").trim();
+
+        if (
+            text !== "" ||
+            image !== ""
+        ) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+function getUserAnswerForResult(
+    question,
+    subIndex = null
+) {
+    const answer =
+        getSavedAnswer(question);
+
+    if (subIndex === null) {
+        return answer;
+    }
+
+    if (!Array.isArray(answer)) {
+        return null;
+    }
+
+    return answer[subIndex];
+}
+
+function calculateResults() {
+    const sectionResults = {
+        1: { correct: 0, total: 0 },
+        2: { correct: 0, total: 0 },
+        3: { correct: 0, total: 0 },
+        4: { correct: 0, total: 0 }
+    };
+
+    const results = [];
+
+    for (
+        let sectionNumber = 1;
+        sectionNumber <= 4;
+        sectionNumber++
+    ) {
+        const questions =
+            testQuestionsBySection[
+                sectionNumber
+            ] || [];
+
+        questions.forEach(question => {
+            const subQuestionCount =
+                getSubQuestionCount(question);
+
+            if (subQuestionCount === 1) {
+                const userAnswer =
+                    getUserAnswerForResult(
+                        question
+                    );
+
+                const correctAnswer =
+                    getCorrectAnswerIndex(
+                        question
+                    );
+
+                const isCorrect =
+                    userAnswer !== null &&
+                    userAnswer !== undefined &&
+                    correctAnswer !== -1 &&
+                    userAnswer === correctAnswer;
+
+                sectionResults[
+                    sectionNumber
+                ].total++;
+
+                if (isCorrect) {
+                    sectionResults[
+                        sectionNumber
+                    ].correct++;
+                }
+
+                results.push({
+                    section: sectionNumber,
+                    id: question.id,
+                    subIndex: null,
+                    userAnswer,
+                    correctAnswer,
+                    isCorrect
+                });
+
+                return;
+            }
+
+            for (
+                let subIndex = 0;
+                subIndex < subQuestionCount;
+                subIndex++
+            ) {
+                const userAnswer =
+                    getUserAnswerForResult(
+                        question,
+                        subIndex
+                    );
+
+                const correctAnswer =
+                    getCorrectAnswerIndex(
+                        question,
+                        subIndex
+                    );
+
+                const isCorrect =
+                    userAnswer !== null &&
+                    userAnswer !== undefined &&
+                    correctAnswer !== -1 &&
+                    userAnswer === correctAnswer;
+
+                sectionResults[
+                    sectionNumber
+                ].total++;
+
+                if (isCorrect) {
+                    sectionResults[
+                        sectionNumber
+                    ].correct++;
+                }
+
+                results.push({
+                    section: sectionNumber,
+                    id: question.id,
+                    subIndex,
+                    userAnswer,
+                    correctAnswer,
+                    isCorrect
+                });
+            }
+        });
+    }
+
+    return {
+        sectionResults,
+        results
+    };
+}
+
+function calculateScore(correct, total) {
+    if (total === 0) {
+        return 0;
+    }
+
+    return Math.round(
+        correct / total * 250
+    );
+}
+
+function formatElapsedTime(milliseconds) {
+    const totalSeconds =
+        Math.floor(milliseconds / 1000);
+
+    const minutes =
+        Math.floor(totalSeconds / 60);
+
+    const seconds =
+        totalSeconds % 60;
+
+    return (
+        String(minutes).padStart(2, "0") +
+        ":" +
+        String(seconds).padStart(2, "0")
+    );
+}
+
+function getResultLevel(score) {
+    if (score <= 144) {
+        return "もっとがんばりましょう・・・😰";
+    }
+
+    if (score <= 174) {
+        return "すごいね！👍";
+    }
+
+    if (score <= 199) {
+        return "よくがんばりました！🌝";
+    }
+
+    return "すばらしい！！🥰🎉";
+}
+
+function renderResultAnswerTable(results) {
+    resultAnswerTable.innerHTML = "";
+
+    const sectionNames = {
+        1: "Section1",
+        2: "Section2",
+        3: "Section3",
+        4: "Section4"
+    };
+
+    for (
+        let sectionNumber = 1;
+        sectionNumber <= 4;
+        sectionNumber++
+    ) {
+        const sectionResults =
+            results.filter(
+                result =>
+                    result.section ===
+                    sectionNumber
+            );
+
+        const sectionBlock =
+            document.createElement("div");
+
+        sectionBlock.className =
+            "result-section-answer";
+
+        const title =
+            document.createElement("div");
+
+        title.className =
+            "result-section-answer-title";
+
+        title.textContent =
+            sectionNames[sectionNumber];
+
+        sectionBlock.appendChild(title);
+
+        const answerRow =
+            document.createElement("div");
+
+        answerRow.className =
+            "result-section-answer-row";
+
+        sectionResults.forEach(
+            (result, index) => {
+                const item =
+                    document.createElement("span");
+
+                item.className =
+                    result.isCorrect
+                        ? "result-correct"
+                        : "result-wrong";
+
+                item.textContent =
+                    (index + 1) +
+                    (
+                        result.isCorrect
+                            ? "○"
+                            : "×"
+                    );
+
+                answerRow.appendChild(item);
+            }
+        );
+
+        sectionBlock.appendChild(answerRow);
+
+        if (sectionNumber < 4) {
+            sectionBlock.style.setProperty(
+                "margin-bottom",
+                "1em",
+                "important"
+            );
+        }
+
+        resultAnswerTable.appendChild(
+            sectionBlock
+        );
+    }
+}
+
+function showResultScreen() {
+    section3AudioPlayCounts = {};
+
+    if (timerInterval !== null) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+    }
+
+    testEndTime = Date.now();
+
+    const {
+        sectionResults,
+        results
+    } = calculateResults();
+
+    resultSection1.textContent =
+        sectionResults[1].correct +
+        " / " +
+        sectionResults[1].total;
+
+    resultSection2.textContent =
+        sectionResults[2].correct +
+        " / " +
+        sectionResults[2].total;
+
+    resultSection3.textContent =
+        sectionResults[3].correct +
+        " / " +
+        sectionResults[3].total;
+
+    resultSection4.textContent =
+        sectionResults[4].correct +
+        " / " +
+        sectionResults[4].total;
+
+    const totalCorrect =
+        sectionResults[1].correct +
+        sectionResults[2].correct +
+        sectionResults[3].correct +
+        sectionResults[4].correct;
+
+    const totalQuestions =
+        sectionResults[1].total +
+        sectionResults[2].total +
+        sectionResults[3].total +
+        sectionResults[4].total;
+
+    resultTotalCorrect.textContent =
+        totalCorrect +
+        " / " +
+        totalQuestions;
+
+    const resultTotalElement =
+        document.querySelector(".result-total");
+
+    if (resultTotalElement) {
+        resultTotalElement.style.setProperty(
+            "margin-bottom",
+            "1em",
+            "important"
+        );
+    }
+
+    if (resultLevel) {
+        resultLevel.style.setProperty(
+            "margin-top",
+            "1em",
+            "important"
+        );
+
+        resultLevel.style.setProperty(
+            "font-size",
+            "28px",
+            "important"
+        );
+    }
+
+    if (resultTime) {
+        resultTime.style.setProperty(
+            "margin-bottom",
+            "1em",
+            "important"
+        );
+    }
+
+    const resultSectionScores =
+        document.querySelector(
+            ".result-section-scores"
+        );
+
+    if (resultSectionScores) {
+        resultSectionScores.style.setProperty(
+            "width",
+            "320px",
+            "important"
+        );
+
+        resultSectionScores.style.setProperty(
+            "margin-left",
+            "calc(50% - 100px)",
+            "important"
+        );
+
+        resultSectionScores.style.setProperty(
+            "margin-right",
+            "auto",
+            "important"
+        );
+    }
+
+    [
+        resultSection1,
+        resultSection2,
+        resultSection3,
+        resultSection4,
+        resultTotalCorrect
+    ].forEach(element => {
+        element.style.setProperty(
+            "color",
+            "#000000",
+            "important"
+        );
+
+        element.style.setProperty(
+            "text-align",
+            "left",
+            "important"
+        );
+    });
+
+    const resultTotal =
+        document.querySelector(".result-total");
+
+    if (resultTotal) {
+        resultTotal.style.setProperty(
+            "width",
+            "360px",
+            "important"
+        );
+
+        resultTotal.style.setProperty(
+            "margin-left",
+            "calc(50% - 100px)",
+            "important"
+        );
+
+        resultTotal.style.setProperty(
+            "margin-right",
+            "auto",
+            "important"
+        );
+
+        resultTotal.style.setProperty(
+            "text-align",
+            "left",
+            "important"
+        );
+
+        resultTotal.style.setProperty(
+            "border-top",
+            "none",
+            "important"
+        );
+
+        resultTotal.style.setProperty(
+            "border-bottom",
+            "1px solid #999",
+            "important"
+        );
+
+        resultTotal.style.setProperty(
+            "margin-bottom",
+            "1em",
+            "important"
+        );
+    }
+
+    const score =
+        calculateScore(
+            totalCorrect,
+            totalQuestions
+        );
+
+    resultScore.textContent =
+        "SCORE " + score;
+
+    resultScore.style.setProperty(
+        "color",
+        "#000000",
+        "important"
+    );
+
+    resultScore.style.setProperty(
+        "text-align",
+        "center",
+        "important"
+    );
+
+    resultScore.style.setProperty(
+        "width",
+        "100%",
+        "important"
+    );
+
+    resultLevel.innerHTML =
+        getResultLevel(score);
+
+    resultLevel.style.setProperty(
+        "margin-bottom",
+        "1em",
+        "important"
+    );
+
+    const elapsedTime =
+        testEndTime - testStartTime;
+
+    resultTime.textContent =
+        formatElapsedTime(elapsedTime);
+
+    resultAnswerTable.style.setProperty(
+        "margin-top",
+        "1em",
+        "important"
+    );
+
+    renderResultAnswerTable(results);
+
+    quizScreen.classList.add("hidden");
+    resultScreen.classList.remove("hidden");
+
+    const resultContent =
+        document.querySelector(
+            ".result-content"
+        );
+
+    resultScreen.style.setProperty(
+        "padding-top",
+        "0px",
+        "important"
+    );
+
+    resultScreen.style.setProperty(
+        "padding-bottom",
+        "0px",
+        "important"
+    );
+
+    resultScreen.style.setProperty(
+        "margin-top",
+        "0px",
+        "important"
+    );
+
+    resultScreen.style.setProperty(
+        "min-height",
+        "0px",
+        "important"
+    );
+
+    resultScreen.style.setProperty(
+        "height",
+        "100vh",
+        "important"
+    );
+
+    resultScreen.style.setProperty(
+        "box-sizing",
+        "border-box",
+        "important"
+    );
+
+    resultScreen.style.setProperty(
+        "justify-content",
+        "flex-start",
+        "important"
+    );
+
+    resultScreen.style.setProperty(
+        "align-items",
+        "center",
+        "important"
+    );
+
+    if (resultContent) {
+        resultContent.style.setProperty(
+            "margin-top",
+            "0px",
+            "important"
+        );
+
+        resultContent.style.setProperty(
+            "padding-top",
+            "0px",
+            "important"
+        );
+
+        resultContent.style.setProperty(
+            "transform",
+            "none",
+            "important"
+        );
+    }
+
+    resultScreen.scrollTop = 0;
+}
+
+resultHomeButton.addEventListener(
+    "click",
+    () => {
+        resultScreen.classList.add("hidden");
+        startScreen.classList.remove("hidden");
+    }
+);
+
+document.addEventListener(
+    "click",
+    event => {
+        if (
+            event.target.id !==
+            "result-review-button"
+        ) {
+            return;
+        }
+
+        reviewMode = true;
+
+        resultScreen.classList.add("hidden");
+        quizScreen.classList.remove("hidden");
+
+        currentSectionNumber = 1;
+
+        currentQuestions =
+            [...testQuestionsBySection[1]];
+
+        currentQuestionIndex = 0;
+
+        createQuestionButtons();
+        updateSectionNavigation();
+        showQuestion(0);
+
+        scrollToTop();
+    }
+);
+
+const languageButton1 =
+    document.getElementById(
+        "language-button-1"
+    );
+
+const language1Modal =
+    document.getElementById(
+        "language1-modal"
+    );
+
+const language1CloseButton =
+    document.getElementById(
+        "language1-close-button"
+    );
+
+const language1English =
+    document.getElementById(
+        "language1-english"
+    );
+
+const language1Khmer =
+    document.getElementById(
+        "language1-khmer"
+    );
+
+function showLanguage1Modal() {
+    const question =
+        currentQuestions[currentQuestionIndex];
+
+    if (!question) {
+        return;
+    }
+
+    renderText(
+        language1English,
+        question.englishQuestion || ""
+    );
+
+    renderText(
+        language1Khmer,
+        question.khmerQuestion || ""
+    );
+
+    language1Modal.classList.remove(
+        "hidden"
+    );
+}
+
+languageButton1.addEventListener(
+    "click",
+    showLanguage1Modal
+);
+
+language1CloseButton.addEventListener(
+    "click",
+    () => {
+        language1Modal.classList.add(
+            "hidden"
+        );
+    }
+);
+
+const language1ModalContent =
+    document.querySelector(
+        ".language1-modal-content"
+    );
+
+let language1Dragging = false;
+let language1DragOffsetX = 0;
+let language1DragOffsetY = 0;
+
+
+language1ModalContent.addEventListener(
+    "mousedown",
+    event => {
+        if (
+            event.target ===
+            language1CloseButton
+        ) {
+            return;
+        }
+
+        const rect =
+            language1ModalContent.getBoundingClientRect();
+
+        language1DragOffsetX =
+            event.clientX - rect.left;
+
+        language1DragOffsetY =
+            event.clientY - rect.top;
+
+        language1Dragging = true;
+
+        language1ModalContent.style.left =
+            rect.left + "px";
+
+        language1ModalContent.style.top =
+            rect.top + "px";
+
+        language1ModalContent.style.margin =
+            "0";
+
+        language1ModalContent.style.transform =
+            "none";
+
+        event.preventDefault();
+    }
+);
+
+document.addEventListener(
+    "mousemove",
+    event => {
+        if (!language1Dragging) {
+            return;
+        }
+
+        language1ModalContent.style.left =
+            (
+                event.clientX -
+                language1DragOffsetX
+            ) + "px";
+
+        language1ModalContent.style.top =
+            (
+                event.clientY -
+                language1DragOffsetY
+            ) + "px";
+    }
+);
+
+document.addEventListener(
+    "mouseup",
+    () => {
+        language1Dragging = false;
+    }
+);
+
 loadQuestions();
-startSakuraAnimationIfQualified();
