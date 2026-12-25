@@ -1,3 +1,35 @@
+function getCambodiaDateTime() {
+    const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
+
+    const month = String(now.getUTCMonth() + 1).padStart(2, "0");
+    const day = String(now.getUTCDate()).padStart(2, "0");
+    const hour = String(now.getUTCHours()).padStart(2, "0");
+    const minute = String(now.getUTCMinutes()).padStart(2, "0");
+
+    return month + day + hour + minute;
+}
+
+function showDateTime(target, id, dateTime) {
+    let dateElement = document.getElementById(id);
+
+    if (!dateElement) {
+        dateElement = document.createElement("div");
+        dateElement.id = id;
+        dateElement.style.display = "block";
+        dateElement.style.width = "100%";
+        dateElement.style.textAlign = "right";
+        dateElement.style.fontSize = "12px";
+        dateElement.style.fontWeight = "normal";
+        dateElement.style.color = "#888";
+        dateElement.style.lineHeight = "1.2";
+        dateElement.style.marginTop = "3px";
+        dateElement.style.textDecoration = "none";
+    }
+
+    target.appendChild(dateElement);
+    dateElement.textContent = dateTime;
+}
+
 let allQuestions = [];
 
 const displayedCourses = [
@@ -571,11 +603,31 @@ function createCourseButtons() {
             lesson18Button.addEventListener(
                 "click",
                 () => {
-                    document.getElementById(
-                        "lesson-test-info"
-                    ).innerHTML =
+                    const lessonTestInfo =
+                        document.getElementById("lesson-test-info");
+
+                    lessonTestInfo.style.display = "table";
+                    lessonTestInfo.style.margin = "0 auto 1em";
+                    lessonTestInfo.style.textAlign = "center";
+                    lessonTestInfo.style.textDecoration = "none";
+
+                    lessonTestInfo.innerHTML = "";
+
+                    const lessonTestLabel =
+                        document.createElement("div");
+
+                    lessonTestLabel.innerHTML =
                         `${course}&nbsp;&nbsp;L1~18`;
-                    
+
+                    lessonTestLabel.style.textDecoration = "underline";
+
+                    lessonTestInfo.appendChild(lessonTestLabel);
+
+                    showDateTime(
+                        lessonTestInfo,
+                        "lesson-test-date-time",
+                        getCambodiaDateTime()
+                    );                    
              
                     gtag("event", "select_section", {
                     course_name: course,
@@ -664,12 +716,25 @@ function showSectionButtons(course, lesson1) {
     sectionInfo.className =
         "result-info";
 
-    sectionInfo.innerHTML =
-        `${course}&nbsp;&nbsp;${lesson1}`;
+    sectionInfo.style.display = "table";
+    sectionInfo.style.margin = "0 auto 1em";
+    sectionInfo.style.textAlign = "center";
+    sectionInfo.style.textDecoration = "none";
 
-    container.appendChild(
-        sectionInfo
+    const sectionLabel = document.createElement("div");
+    sectionLabel.innerHTML =
+        `${course}&nbsp;&nbsp;${lesson1}`;
+    sectionLabel.style.textDecoration = "underline";
+
+    sectionInfo.appendChild(sectionLabel);
+
+    showDateTime(
+        sectionInfo,
+        "section-date-time",
+        getCambodiaDateTime()
     );
+
+    container.appendChild(sectionInfo);
 
     const sections = [];
 
@@ -2206,6 +2271,7 @@ function updateQuestionJumpBarHeight() {
 }
 
 function calculateResult() {
+const answerCompletedAt = getCambodiaDateTime();
     questionResults = [];
 
     currentQuestions.forEach(
@@ -2347,11 +2413,7 @@ function calculateResult() {
         );
     }
 
-showResultScreen(
-    correctAnswers,
-    totalAnswers,
-    percentage
-);
+showResultScreen(correctAnswers, totalAnswers, percentage, answerCompletedAt);
 
 if (
     selectedLesson === "L1~18" &&
@@ -2361,11 +2423,8 @@ if (
 }
 }
 
-function showResultScreen(
-    correctCount,
-    total,
-    percentage
-) {
+function showResultScreen(correctCount, total, percentage, answerCompletedAt) {
+
     document
         .getElementById("quiz-screen")
         .classList.add("hidden");
@@ -2385,6 +2444,12 @@ function showResultScreen(
 
     resultTitle.innerHTML =
         `<ruby>結果<rt>けっか</rt></ruby>　លទ្ធផល`;
+
+showDateTime(
+    document.querySelector("#result-screen .result-heading"),
+    "result-date-time",
+    answerCompletedAt
+);
 
     const oldResultInfo =
         document.querySelector(
@@ -2406,7 +2471,9 @@ function showResultScreen(
             ? `${selectedCourse}&nbsp;&nbsp;${selectedLesson}`
             : `${selectedCourse}&nbsp;&nbsp;${selectedLesson}&nbsp;&nbsp;${selectedSection}`;
 
-    resultTitle.insertAdjacentElement(
+    document.querySelector(
+        "#result-screen .result-heading"
+    ).insertAdjacentElement(
         "afterend",
         resultInfo
     );
